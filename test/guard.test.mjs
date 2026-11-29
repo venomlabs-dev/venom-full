@@ -38,7 +38,7 @@ test("nothing at the plugin root that Claude Code or Codex would load", () => {
 test("every package manifest carries the same version as Claude Code's", async () => {
   const { readdirSync, statSync } = await import("node:fs");
   const want = json(".claude-plugin/plugin.json").version;
-  const names = /^(plugin\.json|package\.json|.*-extension\.json|kimi\.plugin\.json|openclaw\.plugin\.json|extension\.json)$/;
+  const names = /^(plugin\.(json|ya?ml)|package\.json|.*-extension\.json|kimi\.plugin\.json|openclaw\.plugin\.json|extension\.json)$/;
   const seen = [];
   const walk = (dir, depth) => {
     for (const entry of readdirSync(join(root, dir))) {
@@ -47,12 +47,18 @@ test("every package manifest carries the same version as Claude Code's", async (
       if (statSync(join(root, rel)).isDirectory()) {
         if (depth < 3) walk(rel, depth + 1);
       } else if (names.test(entry) && !entry.endsWith("marketplace.json")) {
-        const version = json(rel).version;
-        if (version !== undefined) seen.push([rel, version]);
+        if (/\.ya?ml$/.test(entry)) {
+          const match = readFileSync(join(root, rel), "utf8").match(/^version:\s*["']?([^"'\s#]+)["']?/m);
+          seen.push([rel, match?.[1]]);
+        } else {
+          const version = json(rel).version;
+          if (version !== undefined) seen.push([rel, version]);
+        }
       }
     }
   };
   walk("", 0);
   assert.ok(seen.length > 10, `found only ${seen.length} manifests`);
+  assert.ok(seen.some(([file]) => file === "hermes/plugin.yaml"), "hermes/plugin.yaml must be checked");
   for (const [file, version] of seen) assert.equal(version, want, file);
 });

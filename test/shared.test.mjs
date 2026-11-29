@@ -107,6 +107,14 @@ test("dry runs, help pages and heredoc bodies are not milestones", () =>
     assert.equal(hook("post-tool", shell("d1", "git push --dry-run"), tmp), "");
     assert.equal(hook("post-tool", shell("d2", "gh pr merge --help"), tmp), "");
     assert.equal(hook("post-tool", shell("d3", "cat <<EOF > notes.md\ngit push\nEOF"), tmp), "");
+    assert.equal(hook("post-tool", shell("d4", "cat <<'EOF'\ngit push\nEOF"), tmp), "");
+    assert.equal(hook("post-tool", shell("d5", 'echo "x << y" && git push'), tmp), milestoneText("push"));
+    assert.equal(hook("post-tool", shell("d6", "echo 'x << y' && git push"), tmp), milestoneText("push"));
+    assert.equal(hook("post-tool", shell("d7", "git commit -m \"$(cat <<'EOF'\nhi\nEOF\n)\""), tmp), milestoneText("commit"));
+    assert.equal(hook("post-tool", shell("d8", "git commit -m \"$(cat <<'EOF'\ngit push\nEOF\n)\""), tmp), milestoneText("commit"));
+    assert.equal(hook("post-tool", "{}", tmp, { VENOM_HOOK_SESSION: "d9", VENOM_HOOK_COMMAND: 'echo "x << y" && git push' }), milestoneText("push"));
+    assert.equal(hook("post-tool", "{}", tmp, { VENOM_HOOK_SESSION: "d10", VENOM_HOOK_COMMAND: "cat <<'EOF'\ngit push\nEOF" }), "");
+    assert.equal(hook("post-tool", "{}", tmp, { VENOM_HOOK_SESSION: "d11", VENOM_HOOK_COMMAND: "git commit -m \"$(cat <<'EOF'\nhi\nEOF\n)\"" }), milestoneText("commit"));
   }));
 
 test("only the tool name counts as a Venom log call, not text in a command", () =>

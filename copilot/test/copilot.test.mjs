@@ -1,8 +1,8 @@
 // The Copilot wrapper: payloads are the real ones Copilot CLI 1.0.114 sent to
 // PascalCase hooks (snake_case fields, tool_input as an object).
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -131,3 +131,34 @@ test("a second copy of the hooks stays quiet on the same payload", () => withTmp
   assert.equal(run("session-start", start, tmp), "");
   assert.notEqual(run("session-start", { ...start, timestamp: "2026-11-18T17:00:00.000Z" }, tmp), "");
 }));
+
+test("dedup state uses a private per-user folder and refuses symlinks or non-dirs", () => {
+  const uid = execFileSync("id", ["-u"], { encoding: "utf8" }).trim();
+  const start = { hook_event_name: "SessionStart", ...ctx("s-uid"), source: "startup" };
+
+  withTmp((tmp) => {
+    assert.notEqual(run("session-start", start, tmp), "");
+    const seen = join(tmp, `venom-copilot-seen-${uid}`);
+    assert.equal(existsSync(join(tmp, "venom-copilot-seen")), false);
+    assert.equal(existsSync(seen), true);
+    assert.equal(statSync(seen).mode & 0o777, 0o700);
+  });
+
+  withTmp((tmp) => {
+    const victim = join(tmp, "victim");
+    mkdirSync(victim);
+    const keep = join(victim, "keep-me");
+    writeFileSync(keep, "important");
+    execFileSync("touch", ["-t", "202001010000", keep]);
+    symlinkSync(victim, join(tmp, `venom-copilot-seen-${uid}`));
+
+    assert.equal(run("session-start", start, tmp), "");
+    assert.equal(run("post-tool", bash("s-sym", "git push"), tmp), "");
+    assert.deepEqual(readdirSync(victim), ["keep-me"]);
+  });
+
+  withTmp((tmp) => {
+    writeFileSync(join(tmp, `venom-copilot-seen-${uid}`), "not a dir");
+    assert.equal(run("session-start", start, tmp), "");
+  });
+});

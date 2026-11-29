@@ -384,13 +384,14 @@ esac
 command=${VENOM_HOOK_COMMAND:-$(json_value 'command|cmd')}
 [ -n "$command" ] || exit 0
 # Some agents (Go JSON, e.g. Crush) escape & < > as backslash-u codes: decode
-# them. A heredoc body is data: drop everything from the first <<. Quoted
-# strings are data too (a commit message that says "git push" is not a push).
+# them. Quoted strings are data (a commit message that says "git push" is not
+# a push); strip them before heredocs so << inside quotes doesn't hide later
+# commands. A heredoc body is data too: drop everything from the first <<.
 # JSON line breaks and && || ; | ( { separate commands.
 command=$(printf '%s' "$command" | sed -E 's/\\u0026/\&/g; s/\\u003[cC]/</g; s/\\u003[eE]/>/g')
-command=${command%%<<*}
 command=$(printf '%s' "$command" |
   sed -E 's/\\"([^"\\]|\\[^"])*\\"//g; s/"[^"]*"//g; s/'"'"'[^'"'"']*'"'"'//g; s/\\n/;/g')
+command=${command%%<<*}
 # A dry run or a help page isn't a milestone.
 case $command in *--dry-run* | *--help*) exit 0 ;; esac
 # A command starts after a separator, then optional VAR=value assignments and
