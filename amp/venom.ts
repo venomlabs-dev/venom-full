@@ -20,12 +20,16 @@ import type { PluginAPI, PluginTools, ToolResult } from '@ampcode/plugin'
 // Amp names remote MCP tools `module.function`; local ones also take mcp__server__tool.
 const GUIDANCE_TOOLS = ['venom.get_guidance', 'mcp__venom__get_guidance']
 
+// Venom Full's version, set by scripts/sync-shared.mjs: the server tells an
+// agent on an old release to update.
+const VERSION = '0.17.0'
+
 type Input = Record<string, string>
 
 async function guidance(tools: PluginTools, input: Input): Promise<string> {
 	for (const name of GUIDANCE_TOOLS) {
 		try {
-			return textOf(await tools.call(name, input))
+			return textOf(await tools.call(name, { ...input, plugin_version: VERSION }))
 		} catch {
 			// Not this name, Venom isn't connected, or the call failed: try the next one.
 		}

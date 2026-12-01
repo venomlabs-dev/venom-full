@@ -25,6 +25,11 @@ const withJson = args.includes("--json");
 const targets = args.filter((a) => !a.startsWith("--"));
 
 const guidance = JSON.parse(readFileSync(SHARED_JSON, "utf8"));
+// Venom Full's version (every manifest carries the same one: test/guard.test.mjs).
+// The hooks send it, so the Venom server can tell an agent on an old release
+// to update.
+const VERSION = JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8")).version;
+if (!/^\d+\.\d+\.\d+$/.test(VERSION)) throw new Error(`.claude-plugin/plugin.json has version ${VERSION}`);
 const TEXT_KEYS = ["session_start", "pre_compact", "compacted", "subagent", "milestone", "stop"];
 
 function assertSafe(name, text) {
@@ -38,7 +43,7 @@ for (const key of TEXT_KEYS) assertSafe(key, guidance[key]);
 for (const [kind, text] of Object.entries(guidance.milestones)) assertSafe(`milestones.${kind}`, text);
 
 // Each copy also names its agent (the folder), so the Venom server can count
-// signed-in session starts per agent.
+// signed-in session starts per agent, and carries Venom Full's version.
 const block = (agent) =>
   [
     "# >>> texts: generated from shared/guidance.json by scripts/sync-shared.mjs",
@@ -48,6 +53,7 @@ const block = (agent) =>
     `MILESTONE_GAP_MINUTES=${Number(guidance.milestone_gap_minutes)}`,
     `STOP_GAP_MINUTES=${Number(guidance.stop_gap_minutes)}`,
     `AGENT="${agent}"`,
+    `VERSION="${VERSION}"`,
     "# <<< texts",
   ].join("\n");
 
@@ -93,6 +99,25 @@ for (const t of targets) {
     if (withJson) write(join(root, t, "guidance.json"), readFileSync(SHARED_JSON, "utf8"));
   }
 }
+
+// Claude Code, Codex (and Cowork) hooks and Amp's plugin call get_guidance:
+// they send the version as plugin_version.
+for (const rel of ["hooks/claude-hooks.json", "hooks/codex-hooks.json"]) {
+  const file = join(root, rel);
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  for (const groups of Object.values(config.hooks)) {
+    for (const group of groups) {
+      for (const hook of group.hooks) {
+        if (hook.tool === "get_guidance") hook.input = { ...hook.input, plugin_version: VERSION };
+      }
+    }
+  }
+  write(file, JSON.stringify(config, null, 2) + "\n");
+}
+const AMP = join(root, "amp/venom.ts");
+const amp = readFileSync(AMP, "utf8");
+if (!/^const VERSION = '[^']*'$/m.test(amp)) throw new Error("amp/venom.ts has no VERSION line");
+write(AMP, amp.replace(/^const VERSION = '[^']*'$/m, `const VERSION = '${VERSION}'`));
 
 if (problems.length) {
   console.error(problems.join("\n"));

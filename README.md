@@ -152,6 +152,11 @@ set of Venom tools. The wording comes from the server and changes without a
 plugin update. While the hooks are active, the server stops adding reminder
 lines to Venom tool responses. If Venom isn't connected, the hooks do nothing.
 
+Every hook tells the server which Venom Full version it belongs to (from 0.17.0),
+so the server can tell an agent on an old release to update, with its app's
+update steps. Release a version by changing `.claude-plugin/plugin.json` and the
+other manifests, then `npm run sync`: it stamps the version into every hook.
+
 The `opencode/` and `amp/` folders hold the OpenCode and Amp plugins. Claude
 Code and Codex ignore them.
 
