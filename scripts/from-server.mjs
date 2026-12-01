@@ -45,9 +45,6 @@ for node in tree.body:
             consts[node.targets[0].id] = ast.literal_eval(node.value)
         except ValueError:
             pass
-for node in tree.body:
-    if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "INSTRUCTIONS":
-        consts["INSTRUCTIONS"] = [ast.literal_eval(e) for e in node.value.args[0].elts]
 def text(node):
     return "".join(p.value if isinstance(p, ast.Constant) else "{what}" for p in node.values)
 fstrings = [text(n) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr)]
@@ -57,7 +54,7 @@ def one(test, name):
         sys.exit(f"guidance.py: expected one {name} text, found {len(found)}")
     return found[0]
 print(json.dumps({
-    "session_start": " ".join(consts["INSTRUCTIONS"][:3]),
+    "session_start": " ".join(consts["INSTRUCTIONS"].split("\n")[:3]),
     "pre_compact": consts["PRE_COMPACT"],
     "compacted": consts["COMPACTED"],
     "subagent": consts["SUBAGENT"],
