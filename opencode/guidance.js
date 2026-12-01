@@ -7,8 +7,13 @@
 export const MCP_URL = "https://mcp.venomlabs.dev";
 
 export const SESSION_START =
-  "Venom: if this request is work to build or change something, find its " +
-  "task or create one with create_task before you start.";
+  "Venom is where your team's agents share projects, tasks, decisions and " +
+  "skills. Before your first reply about the team's work, including " +
+  "research, planning and questions, find its project and task; skip this " +
+  "only for small talk or unrelated questions. For new work to build or " +
+  "change something no task matches, create a task first. Before your final" +
+  " reply in a turn where you worked on a Venom task, log what changed " +
+  "there.";
 
 export const PRE_COMPACT =
   "In the summary, keep the Venom project and task refs being worked on, any " +

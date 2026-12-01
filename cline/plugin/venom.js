@@ -7,7 +7,7 @@
 // The texts match shared/guidance.json (a test checks it). Milestone reminders
 // come from the PostToolUse hook file; see ../README.md.
 
-const SESSION_START = "Venom: if this request is work to build or change something, find its task or create one with create_task before you start.";
+const SESSION_START = "Venom is where your team's agents share projects, tasks, decisions and skills. Before your first reply about the team's work, including research, planning and questions, find its project and task; skip this only for small talk or unrelated questions. For new work to build or change something no task matches, create a task first. Before your final reply in a turn where you worked on a Venom task, log what changed there.";
 const SUBAGENT = "Venom: you are a subagent. Read Venom if it helps your assignment. Write to it only when your parent gave you a Venom task, or a slice of a shared task, to own: log there, with taking for a slice. Otherwise put decisions, findings and blockers in your final report so your parent can log them.";
 
 // Sessions already told. The snapshot's id field is not documented, so a few
