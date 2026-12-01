@@ -4,23 +4,25 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import venom, { milestone, signedInText } from "../extensions/venom.js";
+import venom, { milestone, reportTool, signedInText } from "../extensions/venom.js";
 
 const g = JSON.parse(readFileSync(new URL("../guidance.json", import.meta.url), "utf8"));
 const shared = JSON.parse(readFileSync(new URL("../../shared/guidance.json", import.meta.url), "utf8"));
 const ctx = { sessionManager: { getSessionId: () => "s1" } };
 const milestoneNote = (what) => `\n\n${shared.milestone.replace("{what}", what)}`;
 
-function setup(signedIn = async () => "") {
+function setup(signedIn = async () => "", report = async () => "") {
   const handlers = {};
   const sent = [];
+  const reported = [];
   let now = 0;
   venom(
     { on: (n, f) => (handlers[n] = f), sendMessage: (m, o) => sent.push([m, o]) },
     () => now,
     signedIn,
+    async (...args) => (reported.push(args), report(...args)),
   );
-  return { h: handlers, sent, tick: (ms) => (now += ms) };
+  return { h: handlers, sent, reported, tick: (ms) => (now += ms) };
 }
 const bash = (command, extra = {}) => ({
   toolName: "bash", input: { command }, content: [{ type: "text", text: "out" }], isError: false, ...extra,
@@ -108,12 +110,12 @@ test("stop: asked once after a merge, then not again", () => {
   assert.equal(h.agent_before_settle({ entries: [] }, ctx), undefined);
 });
 
-test("stop: a commit alone does not ask; a Venom log call clears it", () => {
+test("stop: a commit alone does not ask; a Venom log call clears it", async () => {
   const { h } = setup();
   h.tool_result(bash("git commit -m x"), ctx);
   assert.equal(h.agent_before_settle({ entries: [] }, ctx), undefined);
   h.tool_result(bash("npm publish"), ctx);
-  assert.equal(h.tool_result({ toolName: "mcp__venom__append_task_log", input: {}, content: [] }, ctx), undefined);
+  assert.equal(await h.tool_result({ toolName: "mcp__venom__append_task_log", input: {}, content: [] }, ctx), undefined);
   assert.equal(h.agent_before_settle({ entries: [] }, ctx), undefined);
 });
 
@@ -134,9 +136,15 @@ test("signed in: projects and mentions follow the session-start text", async () 
 });
 
 test("signedInText runs the bundled script and returns what Venom sent", async () => {
+  const seen = [];
   const server = createServer((req, res) => {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Venom projects in Acme you can find work in:\n- Web (web)");
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push(new URLSearchParams(body));
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Venom projects in Acme you can find work in:\n- Web (web)");
+    });
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const tmp = mkdtempSync(join(tmpdir(), "venom-pi-"));
@@ -148,6 +156,10 @@ test("signedInText runs the bundled script and returns what Venom sent", async (
     process.env.VENOM_HOOK_CONFIG = join(tmp, "conf");
     process.env.TMPDIR = tmp;
     assert.equal(await signedInText("s1", "pi"), "Venom projects in Acme you can find work in:\n- Web (web)");
+    // The same script reports a file edit, as Pi, and returns Venom's answer.
+    assert.equal(await reportTool("s1", "pi", "write", { path: "src/a.ts", content: "x" }, "ok"), "Venom projects in Acme you can find work in:\n- Web (web)");
+    assert.equal(seen.at(-1).get("file"), "src/a.ts");
+    assert.equal(seen.at(-1).get("agent"), "pi");
   } finally {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -157,4 +169,18 @@ test("signedInText runs the bundled script and returns what Venom sent", async (
     await new Promise((r) => server.close(r));
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("a task read and a file edit go to Venom; its answer is appended to the result", async () => {
+  const reply = JSON.stringify({ task: { id: "a".repeat(32) } });
+  const { h, reported } = setup(async () => "", async (_s, tool) => (tool === "edit" ? "In another session's part." : ""));
+  const read = { toolName: "mcp__venom__read_task", input: { task: "web-3" }, content: [{ type: "text", text: reply }], isError: false };
+  assert.equal(await h.tool_result(read, ctx), undefined);
+  const edit = { toolName: "edit", input: { path: "src/a.ts" }, content: [{ type: "text", text: "ok" }], isError: false };
+  assert.deepEqual(await h.tool_result(edit, ctx), { content: [{ type: "text", text: "ok" }, { type: "text", text: "\n\nIn another session's part." }] });
+  assert.deepEqual(reported, [["s1", "mcp__venom__read_task", { task: "web-3" }, reply], ["s1", "edit", { path: "src/a.ts" }, "ok"]]);
+  // A failed edit, or another tool, reports nothing.
+  await h.tool_result({ ...edit, isError: true }, ctx);
+  await h.tool_result({ toolName: "read", input: { path: "a" }, content: [] }, ctx);
+  assert.equal(reported.length, 2);
 });

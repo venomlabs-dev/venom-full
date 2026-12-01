@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import plugin, { SKILL_DIR, SKILL_PATH, signedIn } from "../index.js";
+import plugin, { SKILL_DIR, SKILL_PATH, reports, signedIn } from "../index.js";
 
 // No real sign-in in tests: the signed-in text is stubbed (see the test below).
 signedIn.fetch = async () => "";
+// No test reaches a real Venom: reports go to a stub.
+const reported = [];
+reports.send = async (...args) => (reported.push(args), args[1] === "edit" ? "In another session's part." : "");
 import {
   COMPACTED,
   PRE_COMPACT,
@@ -376,4 +379,29 @@ test("OpenCode 1: signed in, projects and mentions follow the session-start text
   } finally {
     signedIn.fetch = async () => "";
   }
+});
+
+test("OpenCode 2: a task read and a file edit go to Venom; its answer is appended", async () => {
+  const { ctx, hooks } = fakeV2();
+  await plugin.setup(ctx);
+  reported.length = 0;
+  const reply = JSON.stringify({ task: { id: "a".repeat(32) } });
+  const read = { tool: "venom_read_task", sessionID: "s1", status: "completed", input: { task: "web-3" }, result: { content: [{ type: "text", text: reply }] } };
+  await hooks["tool.execute.after"](read);
+  assert.equal(read.result.content.length, 1);
+  const edit = { tool: "edit", sessionID: "s1", status: "completed", input: { filePath: "/repo/a.ts" }, result: { output: "ok" } };
+  await hooks["tool.execute.after"](edit);
+  assert.equal(edit.result.output, "ok\n\nIn another session's part.");
+  assert.deepEqual(reported, [["s1", "venom_read_task", { task: "web-3" }, reply], ["s1", "edit", { filePath: "/repo/a.ts" }, "ok"]]);
+});
+
+test("OpenCode 1: a file edit goes to Venom; its answer is appended", async () => {
+  const hooks = await plugin.server({ client: { session: { get: async () => ({}), messages: async () => [] } } });
+  reported.length = 0;
+  const output = { output: "patched" };
+  await hooks["tool.execute.after"]({ tool: "apply_patch", sessionID: "s9", args: { patchText: "*** Update File: a.ts" } }, output);
+  assert.deepEqual(reported, [["s9", "apply_patch", { patchText: "*** Update File: a.ts" }, "patched"]]);
+  const read = { output: "file" };
+  await hooks["tool.execute.after"]({ tool: "read", sessionID: "s9", args: {} }, read);
+  assert.equal(reported.length, 1);
 });

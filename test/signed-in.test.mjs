@@ -107,7 +107,7 @@ test("signed in: session start adds the server's text, escaped for a JSON string
       assert.equal(request.method, "POST");
       assert.equal(request.path, "/hooks/v1/guidance");
       assert.equal(request.headers.authorization, "Bearer vhk_test");
-      assert.deepEqual(request.form, { event: "SessionStart", source: "resume", session_id: "s1", agent: "cursor", version: VERSION });
+      assert.deepEqual(request.form, { event: "SessionStart", source: "resume", session_id: "s1", agent: "cursor", version: VERSION, plugin_version: VERSION });
 
       // Plugins: only the server's part, as it is.
       const extra = await run(["session-extra"], {
@@ -414,11 +414,17 @@ test("after a Venom log write, the session that wrote the entry is reported", ()
       const [sent] = venom.requests;
       assert.equal(sent.path, "/hooks/v1/guidance");
       assert.equal(sent.headers.authorization, "Bearer vhk_test");
-      assert.deepEqual(sent.form, { event: "PostToolUse", entry_id: entry, session_id: "conv-1", agent: "cursor", version: VERSION });
-      // Edits and writes without an entry ID report nothing.
+      const { tool_response: response, ...form } = sent.form;
+      assert.deepEqual(form, { event: "PostToolUse", tool: "MCP:append_task_log", entry_id: entry, session_id: "conv-1", agent: "cursor", version: VERSION, plugin_version: VERSION });
+      // The reply from its value on, for the server to read the task from.
+      assert.ok(response.startsWith(JSON.stringify(JSON.stringify({ entry_id: entry, version: 3 }))), response);
+      // An edit reports its reply but names no written entry; a write with no
+      // Venom ID in its reply reports nothing.
       await run(["post-tool"], { input: JSON.stringify({ session_id: "s", tool_name: "edit_log_entry", tool_output: JSON.stringify({ entry_id: entry }) }), env });
       await run(["post-tool"], { input: JSON.stringify({ session_id: "s", tool_name: "append_task_log", tool_output: "failed" }), env });
-      assert.equal(venom.requests.length, 1);
+      assert.equal(venom.requests.length, 2);
+      assert.equal(venom.requests[1].form.tool, "edit_log_entry");
+      assert.equal(venom.requests[1].form.entry_id, undefined);
     } finally {
       await venom.close();
     }

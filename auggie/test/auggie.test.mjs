@@ -30,17 +30,20 @@ const run = (input) =>
   spawnSync("sh", [join(root, "hooks/post-tool.sh")], {
     input,
     encoding: "utf8",
-    env: { ...process.env, TMPDIR: tmp },
+    env: { ...process.env, TMPDIR: tmp, VENOM_HOOK_CONFIG: join(tmp, "conf") },
   });
 const note = (what) => shared.milestone.replace("{what}", what);
 const out = (text) =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }) + "\n";
 
-test("the plugin registers one PostToolUse hook on bash, command type, plugin-root path", () => {
+test("the plugin registers one PostToolUse hook on bash, file edits and Venom tools, command type, plugin-root path", () => {
   const hooks = json("hooks/hooks.json").hooks;
   assert.deepEqual(Object.keys(hooks), ["PostToolUse"]);
   const [group] = hooks.PostToolUse;
-  assert.equal(group.matcher, "bash");
+  for (const tool of ["bash", "edit", "write", "read_task_venom", "append_task_log_venom"]) {
+    assert.match(tool, new RegExp(`^(?:${group.matcher})$`), tool);
+  }
+  assert.doesNotMatch("view", new RegExp(`^(?:${group.matcher})$`));
   assert.equal(group.hooks.length, 1);
   assert.equal(group.hooks[0].type, "command");
   assert.deepEqual(group.hooks[0].args, ["${AUGMENT_PLUGIN_ROOT}/hooks/post-tool.sh"]);

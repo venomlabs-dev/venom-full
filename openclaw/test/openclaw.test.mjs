@@ -13,7 +13,8 @@ const guidance = JSON.parse(readFileSync(join(root, "guidance.json"), "utf8"));
 const milestoneText = (k) => guidance.milestone.replace("{what}", guidance.milestones[k]);
 const stopText = (k) => guidance.stop.replace("{what}", guidance.milestones[k]);
 
-function setup({ steer = true, signedIn = async () => "" } = {}) {
+function setup({ steer = true, signedIn = async () => "", report = async () => "" } = {}) {
+  const reported = [];
   const handlers = {};
   const queued = [];
   const steered = [];
@@ -26,8 +27,9 @@ function setup({ steer = true, signedIn = async () => "" } = {}) {
       },
     },
   };
-  plugin.register(api, signedIn);
-  return { handlers, queued, steered };
+  // No test reaches a real Venom: reports go to a stub.
+  plugin.register(api, signedIn, async (...args) => (reported.push(args), report(...args)));
+  return { handlers, queued, steered, reported };
 }
 const shell = (command, error) => ({ toolName: "exec", params: { command }, ...(error ? { error } : {}) });
 const ctx = (sessionKey) => ({ sessionKey });
@@ -164,4 +166,14 @@ test("signed in: projects and mentions come with the session-start text", async 
   await handlers.session_start({ sessionId: "s1", sessionKey: "agent:main:main" }, { sessionId: "s1" });
   assert.equal(queued[0].text, `${guidance.session_start}\n\nVenom projects in Acme you can find work in:\n- Web (web)`);
   assert.deepEqual(asked, ["agent:main:main"]);
+});
+
+test("a task read and a file edit go to Venom; its answer steers the run", async () => {
+  const reply = { content: [{ type: "text", text: JSON.stringify({ task: { id: "a".repeat(32) } }) }] };
+  const { handlers, reported, steered } = setup({ report: async (_k, tool) => (tool === "edit" ? "In another session's part." : "") });
+  await handlers.after_tool_call({ toolName: "venom__read_task", params: { task: "web-3" }, result: reply }, ctx("k"));
+  await handlers.after_tool_call({ toolName: "edit", params: { path: "src/a.ts" }, result: "ok" }, ctx("k"));
+  await handlers.after_tool_call({ toolName: "edit", params: { path: "src/b.ts" }, error: "denied" }, ctx("k"));
+  assert.deepEqual(reported, [["k", "venom__read_task", { task: "web-3" }, reply], ["k", "edit", { path: "src/a.ts" }, "ok"]]);
+  assert.deepEqual(steered.map((s) => s.text), ["In another session's part."]);
 });

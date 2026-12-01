@@ -8,6 +8,9 @@
 //   - after compaction: a note for the next prompt;
 //   - once before the agent finishes, after a merge/release/workflow/deploy/
 //     publish with no Venom log call after it: one more turn with a question.
+//   - after a Venom task read or write, or a file edit (signed in): what Venom
+//     answers about the user's other sessions on that task or file, appended
+//     to the tool result.
 // Pi has no built-in subagents (they are extensions that start another pi
 // process), so there is no subagent text. Reminders never fail the agent.
 // Signed in (sh hooks/venom-hook.sh login), the first prompt also brings the
@@ -41,6 +44,37 @@ export function signedInText(session, agent) {
     }
   });
 }
+
+/** After a Venom task read or write, or a file edit: the shared script
+ * (`venom-hook.sh post-tool`) tells Venom which task this session is on and
+ * which files it changes, and returns what Venom answers (another of the
+ * user's sessions on the task or the file), or "". Signed in only; the
+ * script caps each call at about 3 seconds. */
+export function reportTool(session, agent, tool, input, output) {
+  return new Promise((done) => {
+    try {
+      const child = execFile(
+        "sh",
+        [CORE, "post-tool"],
+        {
+          timeout: 5000,
+          maxBuffer: 1024 * 1024,
+          env: { ...process.env, VENOM_HOOK_FORMAT: "text", VENOM_HOOK_SESSION: String(session || ""), VENOM_HOOK_AGENT: agent, VENOM_HOOK_TOOL: String(tool || "") },
+        },
+        (error, stdout) => done(error ? "" : String(stdout).trim()),
+      );
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(JSON.stringify({ tool_name: tool, tool_input: input ?? {}, tool_response: output ?? "" }));
+    } catch {
+      done("");
+    }
+  });
+}
+
+// Venom tools whose reply names the task, and Pi's own file-editing tools.
+const TASK_TOOLS = /append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact/;
+const EDIT_TOOLS = new Set(["edit", "write"]);
+export const reportsTool = (name) => TASK_TOOLS.test(name) || EDIT_TOOLS.has(name);
 
 // A command starts after a separator, then optional VAR=value assignments and
 // sudo, time, then, do, else, exec, nohup, command or ! (as in the shared script).
@@ -96,7 +130,12 @@ function textOf(content) {
   return Array.isArray(content) ? content.map((c) => (c?.type === "text" ? c.text : "")).join(" ") : "";
 }
 
-export default function venom(pi, now = () => Date.now(), signedIn = (session) => signedInText(session, "pi")) {
+export default function venom(
+  pi,
+  now = () => Date.now(),
+  signedIn = (session) => signedInText(session, "pi"),
+  report = (session, tool, input, output) => reportTool(session, "pi", tool, input, output),
+) {
   let greet = true; // say the session-start text on the next prompt
   let extra = null; // what the sign-in adds, fetched at session start: { text, ready }
   const seen = new Map(); // "session:kind" -> time the milestone was last said
@@ -148,9 +187,14 @@ export default function venom(pi, now = () => Date.now(), signedIn = (session) =
 
   pi.on("tool_result", (event, ctx) => {
     const session = sid(ctx);
-    if (LOG_TOOLS.test(event.toolName ?? "")) {
-      pending.delete(session);
-      return;
+    const name = event.toolName ?? "";
+    if (LOG_TOOLS.test(name)) pending.delete(session);
+    if (reportsTool(name)) {
+      if (event.isError) return;
+      // Only these calls wait for Venom; shell results stay synchronous.
+      return Promise.resolve(report(session, name, event.input, textOf(event.content)))
+        .catch(() => "")
+        .then((note) => (note ? { content: [...(event.content ?? []), { type: "text", text: `\n\n${note}` }] } : undefined));
     }
     if (event.toolName !== "bash" || event.isError) return;
     const kind = milestone(event.input?.command);

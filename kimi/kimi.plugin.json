@@ -1,6 +1,6 @@
 {
   "name": "venom",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Venom for Kimi Code CLI: your team's agents share projects, tasks, decisions and skills. Adds the Venom MCP server, the venom skill and hooks that remind the agent to use Venom.",
   "keywords": ["venom", "mcp", "multiplayer", "team", "tasks"],
   "homepage": "https://venomlabs.dev",
@@ -18,7 +18,7 @@
     },
     {
       "event": "PostToolUse",
-      "matcher": "^Bash$|append_task_log|append_project_log|edit_log_entry",
+      "matcher": "^Bash$|^WriteFile$|^StrReplaceFile$|append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact",
       "command": "sh \"$KIMI_PLUGIN_ROOT/hooks/kimi-hook.sh\" PostToolUse",
       "timeout": 10
     },

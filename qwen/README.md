@@ -40,3 +40,12 @@ Not verified: SubagentStart (in the one live run the subagent's requests did not
 ## Marketplace entry (for the plugin repository)
 
 Qwen Code reads Claude Code marketplaces. An entry with `"source": {"source": "git-subdir", "url": "https://github.com/venomlabs-dev/venom-full", "path": "qwen"}` would let users run `qwen extensions install venomlabs-dev/plugin:venom-full-qwen`. Not tested.
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after `PostToolUse` on `read_task`, `create_task`, `save_artifact` and the log tools and on `write_file`, `edit` and `replace`. They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 10 at most per call), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as `additionalContext`. Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

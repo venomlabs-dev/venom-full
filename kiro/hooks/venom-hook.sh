@@ -12,8 +12,12 @@
 # plugins that print their own session-start text.
 # post-tool notes milestones (commit, push, PR, merge, release, deploy...) in
 # the shell command; stop asks once to log after an outcome-type milestone
-# when no Venom log call followed it. Wrappers can pass what they parsed
-# themselves in VENOM_HOOK_SESSION, VENOM_HOOK_COMMAND and VENOM_HOOK_TOOL;
+# when no Venom log call followed it. Signed in, post-tool also reports Venom
+# task reads and writes and the agent's file edits to the server, and prints
+# what it answers (another session of the user's on the task, or an edit
+# inside its part). Wrappers can pass what they parsed themselves in
+# VENOM_HOOK_SESSION, VENOM_HOOK_COMMAND and VENOM_HOOK_TOOL, and
+# VENOM_HOOK_EDIT=1 for a hook the host runs only after its file edits;
 # otherwise the script reads the usual keys from the JSON.
 #
 # Signed in (login, once per machine), session start also brings the person's
@@ -48,7 +52,7 @@ STOP_KINDS="merge release workflow deploy publish"
 MILESTONE_GAP_MINUTES=5
 STOP_GAP_MINUTES=15
 AGENT="kiro"
-VERSION="0.18.0"
+VERSION="0.19.0"
 # <<< texts
 
 # The text escaped for a JSON string: quotes, backslashes and line breaks.
@@ -286,32 +290,146 @@ session_key() {
   esac
 }
 
-# After a Venom log write: tell the server which session wrote the entry, so
-# the user's other agents see it as "from your own agent Cursor ·k3f9" and this
-# session isn't told about its own mention. Signed in only; never waits long.
-report_write() {
-  signed_in || return 0
-  command -v curl >/dev/null 2>&1 || return 0
-  recent "$dir/offline" 5 && return 0
-  # The ID in the tool's result, not one the agent wrote in its input: read
-  # only what follows a known result key, and nothing when there is none.
+# --- Reports after Venom reads and writes, and after file edits ---------------
+# They tell the server which session read or wrote which task, and which files
+# it edits, so the user's other sessions on a task see each other: "from your
+# own agent Cursor ·k3f9", a notice on read_task when another session has
+# taken part of the task, a warning when an edit lands in that part. The
+# server's plain-text answer goes to the agent. Signed in only; each call
+# waits 3 seconds at most, and a failure skips the server for 5 minutes.
+
+can_report() {
+  signed_in && command -v curl >/dev/null 2>&1 && ! recent "$dir/offline" 5
+}
+
+# The payload key that holds the tool's result. The agent's own input comes
+# before it; only what follows it counts as the result.
+result_key() {
   case $input in
-    *'"tool_output"'*) out=${input#*'"tool_output"'} ;;
-    *'"tool_response"'*) out=${input#*'"tool_response"'} ;;
-    *'"toolResult"'*) out=${input#*'"toolResult"'} ;;
-    *'"result_json"'*) out=${input#*'"result_json"'} ;;
-    *'"result"'*) out=${input#*'"result"'} ;;
-    *) return 0 ;;
+    *'"tool_output"'*) printf tool_output ;;
+    *'"tool_response"'*) printf tool_response ;;
+    *'"toolResult"'*) printf toolResult ;;
+    *'"result_json"'*) printf result_json ;;
+    *'"result"'*) printf result ;;
+    *'"tool_result"'*) printf tool_result ;;
+    *) return 1 ;;
   esac
-  entry=$(printf '%s' "$out" | grep -o -E '(^|[^A-Za-z_])entry_id[\\]*"[[:space:]]*:[[:space:]]*[\\]*"[0-9a-f]{32}' | head -n 1 | grep -o -E '[0-9a-f]{32}$')
-  [ -n "$entry" ] || return 0
+}
+
+# The first 32-hex ID after "<key>": in the text, also inside JSON that a
+# string holds (escaped quotes).
+hex_after() {
+  printf '%s' "$2" | grep -o -E "(^|[^A-Za-z_])$1[\\\\]*\"[[:space:]]*:[[:space:]]*[\\\\]*\"[0-9a-f]{32}" | head -n 1 | grep -o -E '[0-9a-f]{32}$'
+}
+
+# One PostToolUse report; extra curl arguments follow. Prints the server's
+# plain-text answer, if any.
+post_report() {
   token=$(setting token) server=$(setting server)
+  answer=$(auth "$token" |
+    curl -s -K - -X POST --connect-timeout 1 --max-time 3 \
+      --data-urlencode "event=PostToolUse" --data-urlencode "session_id=$key" \
+      --data-urlencode "agent=${agent:-agent}" --data-urlencode "version=$VERSION" --data-urlencode "plugin_version=$VERSION" "$@" \
+      -w '\n%{http_code} %{content_type}' "${server:-$SERVER}/hooks/v1/guidance" 2>/dev/null) ||
+    { touch "$dir/offline"; return 0; }
+  case $(printf '%s\n' "$answer" | tail -n 1) in
+    "200 text/plain"*) printf '%s\n' "$answer" | LC_ALL=C sed '$d' | head -c 16000 | utf8 ;;
+    401*) rm -f "$token_file" ;;
+    5*) touch "$dir/offline" ;;
+  esac
+}
+
+# After read_task, create_task, save_artifact or a log write: the tool's
+# reply goes to the server, which finds the task and entry in it. Only a
+# reply that holds a Venom ID (32 hex) is sent, so another server's tool of
+# the same name reports nothing.
+report_venom() {
+  can_report || return 0
+  rk=$(result_key) || return 0
+  out=${input#*"\"$rk\""}
+  out=${out#*:}
+  entry=$(hex_after entry_id "$out")
+  task=$(printf '%s' "$out" | grep -o -E '[\\]*"task[\\]*"[[:space:]]*:[[:space:]]*\{[[:space:]]*[\\]*"id[\\]*"[[:space:]]*:[[:space:]]*[\\]*"[0-9a-f]{32}' | head -n 1 | grep -o -E '[0-9a-f]{32}$')
+  [ -n "$task" ] || task=$(hex_after task_id "$out")
+  [ -n "$entry$task" ] || [ -n "$(hex_after owner_id "$out")" ] || return 0
+  # The written entry, after an append only (an edit names an older entry).
+  [ -n "${appended:-}" ] || entry=""
   session_key
-  auth "$token" |
-    curl -s -K - -X POST --connect-timeout 1 --max-time 3 -o /dev/null \
-      --data-urlencode "event=PostToolUse" --data-urlencode "entry_id=$entry" \
-      --data-urlencode "session_id=$key" --data-urlencode "agent=${agent:-agent}" --data-urlencode "version=$VERSION" \
-      "${server:-$SERVER}/hooks/v1/guidance" 2>/dev/null || true
+  # The reply as the host gave it, from the value on (it can run on past it:
+  # the rest of the payload), 200 KB at most, from a file: never on a
+  # command line, whatever its size.
+  body="$dir/$session.reply.$$"
+  (umask 077 && printf '%s' "$out" | sed '1s/^[[:space:]]*//' | head -c 200000 | utf8 > "$body") 2>/dev/null || return 0
+  post_report --data-urlencode "tool=$tool" --data-urlencode "tool_response@$body" \
+    ${entry:+--data-urlencode "entry_id=$entry"} ${task:+--data-urlencode "task_id=$task"}
+  rm -f "$body"
+}
+
+# The host's own file-editing tools. A hook the host already limits to its
+# edit tools can say so with VENOM_HOOK_EDIT=1 instead.
+edit_tool() {
+  [ "${VENOM_HOOK_EDIT:-}" = 1 ] && return 0
+  case ${1##*.} in
+    Write | Edit | MultiEdit | Create | ApplyPatch | StrReplace | apply_patch | write | edit | multiedit | create | \
+      patch | write_file | replace | edit_file | create_file | WriteFile | StrReplaceFile | str-replace-editor | \
+      save-file | write_to_file | replace_in_file | replace_file_content | multi_replace_file_content | \
+      file_editor | str_replace_editor | search_replace | str_replace | replace_string_in_file | \
+      multi_replace_string_in_file | insert_edit_into_file | create_file_tool | fs_write | fsWrite | fsAppend | strReplace)
+      return 0 ;;
+  esac
+  return 1
+}
+
+# The paths a file edit changed, one per line, 10 at most: from its input
+# (before the result), by key, or from a patch tool's "*** Update File:"
+# lines. Keys at the payload's own level first; only when there are none,
+# keys one level of escaping down (arguments the host passes as a JSON
+# string). Text the edit writes is escaped deeper, so a "path" inside it
+# doesn't count.
+PATH_KEYS='(file_path|filePath|path|Path|target_file|TargetFile|targetFile|absolute_path|AbsolutePath|notebook_path)'
+edit_paths() {
+  part=$input
+  rk=$(result_key) && part=${input%%"\"$rk\""*}
+  found=$(printf '%s' "$part" | grep -o -E "(^|[^\\])\"$PATH_KEYS\"[[:space:]]*:[[:space:]]*\"[^\"\\]+" |
+    sed -E 's/^[^"]*"[A-Za-z_]+"[[:space:]]*:[[:space:]]*"//')
+  [ -n "$found" ] || found=$(printf '%s' "$part" | grep -o -E "(^|[^\\])\\\\\"$PATH_KEYS\\\\\"[[:space:]]*:[[:space:]]*\\\\\"[^\"\\]+" |
+    sed -E 's/^[^\\]*\\"[A-Za-z_]+\\"[[:space:]]*:[[:space:]]*\\"//')
+  case $tool in
+    *atch*) found="$found
+$(printf '%s' "$part" | grep -o -E '\*\*\* (Add File|Update File|Delete File|Move to): [^"\\]+' | sed -E 's/^\*\*\* [A-Za-z ]+: //')" ;;
+  esac
+  printf '%s\n' "$found" | sed -E 's/[[:space:]]+$//' |
+    LC_ALL=C awk 'length($0) > 0 && length($0) <= 4096 && !seen[$0]++' | head -n 10
+}
+
+# After a file edit: each changed path goes to the server (one call each, at
+# the same time), which warns when it lies in another session's part of a task.
+report_edit() {
+  can_report || return 0
+  # A file editor asked only to show a file didn't change it.
+  case $(json_value command) in view) return 0 ;; esac
+  paths=$(edit_paths)
+  [ -n "$paths" ] || return 0
+  session_key
+  answers="$dir/$session.edit.$$"
+  (umask 077 && mkdir "$answers") 2>/dev/null || return 0
+  n=0
+  printf '%s\n' "$paths" > "$answers/paths"
+  while IFS= read -r path; do
+    n=$((n + 1))
+    post_report --data-urlencode "tool=$tool" --data-urlencode "file=$path" > "$answers/$n" 2>/dev/null &
+  done < "$answers/paths"
+  wait
+  i=0 said=""
+  while [ "$i" -lt "$n" ]; do
+    i=$((i + 1))
+    text=$(cat "$answers/$i" 2>/dev/null)
+    [ -n "$text" ] && said="${said:+$said
+
+}$text"
+  done
+  rm -rf "$answers"
+  printf '%s' "$said"
 }
 
 # The signed-in guidance for this session start: status 0 with the text (it
@@ -329,7 +447,7 @@ server_text() {
   reply=$(auth "$token" |
     curl -s -K - -X POST --connect-timeout 1 --max-time 3 \
       --data-urlencode "event=SessionStart" --data-urlencode "source=${from:-startup}" \
-      --data-urlencode "session_id=$key" --data-urlencode "agent=${agent:-agent}" --data-urlencode "version=$VERSION" \
+      --data-urlencode "session_id=$key" --data-urlencode "agent=${agent:-agent}" --data-urlencode "version=$VERSION" --data-urlencode "plugin_version=$VERSION" \
       -w '\n%{http_code} %{content_type}' "${server:-$SERVER}/hooks/v1/guidance" 2>/dev/null) ||
     { touch "$dir/offline"; return 2; }
   case $(printf '%s\n' "$reply" | tail -n 1) in
@@ -376,11 +494,25 @@ fi
 # comes from the payload's tool key, not the whole payload, so a shell command
 # that only mentions append_task_log doesn't count.
 tool=${VENOM_HOOK_TOOL:-$(json_value 'tool_name|toolName')}
+named=$tool
 [ -n "$tool" ] || tool=$input
 case $tool in
-  *append_task_log* | *append_project_log*) rm -f "$pending"; report_write; exit 0 ;;
-  *edit_log_entry*) rm -f "$pending"; exit 0 ;;
+  *append_task_log* | *append_project_log* | *edit_log_entry*)
+    rm -f "$pending"
+    case $tool in *edit_log_entry*) ;; *) appended=1 ;; esac
+    tool=$(printf '%s' "$named" | cut -c1-128)
+    say "$(report_venom)"
+    ;;
 esac
+# Venom reads and new tasks or artifacts: which task this session is on. Only
+# a named tool counts here, not text elsewhere in the payload.
+case $named in
+  *read_task* | *create_task* | *save_artifact*) tool=$(printf '%s' "$named" | cut -c1-128); say "$(report_venom)" ;;
+esac
+if [ "${VENOM_HOOK_EDIT:-}" = 1 ] || { [ -n "$named" ] && edit_tool "$named"; }; then
+  tool=$(printf '%s' "$named" | cut -c1-128)
+  say "$(report_edit)"
+fi
 
 command=${VENOM_HOOK_COMMAND:-$(json_value 'command|cmd')}
 [ -n "$command" ] || exit 0

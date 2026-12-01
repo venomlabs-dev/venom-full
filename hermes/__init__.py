@@ -7,8 +7,10 @@ Hermes hook            What it adds
 pre_llm_call           session start text on the first turn of a session, the subagent text in
                        a subagent, and the compaction text on the first turn after a compaction
 post_tool_call         notes commits, pushes, pull requests, merges, releases and deploys after
-                       a shell command, and clears the pending question when Venom is logged to
-transform_tool_result  appends the milestone note to the shell result the model reads
+                       a shell command, and clears the pending question when Venom is logged to;
+                       signed in, tells Venom which task this session reads or writes and which
+                       files it edits, and keeps what Venom answers for the tool result
+transform_tool_result  appends the milestone note (or Venom's answer) to the result the model reads
 pre_verify             asks once before finishing, after a merge, release, workflow, deploy or
                        publish with no Venom log call after it
 post_compaction        remembers that the session was compacted
@@ -56,7 +58,47 @@ def signed_in_text(session_id: str) -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def report_tool(session_id: str, tool_name: str, args: Any, result: Any) -> str:
+    """After a Venom task read or write, or a file edit: the shared script
+    (venom-hook.sh post-tool) tells Venom which task this session is on and
+    which files it changes, and returns what Venom answers (another of the
+    user's sessions on the task or the file). "" when signed out or on any
+    failure; the script caps each call at about 3 seconds."""
+    if not isinstance(result, str):
+        try:
+            result = json.dumps(result)
+        except (TypeError, ValueError):
+            result = ""
+    payload = json.dumps(
+        {"tool_name": tool_name, "tool_input": args if isinstance(args, dict) else {}, "tool_response": result}
+    )
+    env = dict(
+        os.environ,
+        VENOM_HOOK_FORMAT="text",
+        VENOM_HOOK_SESSION=session_id or "",
+        VENOM_HOOK_AGENT="hermes",
+        VENOM_HOOK_TOOL=str(tool_name or ""),
+    )
+    try:
+        done = subprocess.run(
+            ["sh", str(CORE_PATH), "post-tool"],
+            input=payload,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
 SHELL_TOOLS = {"terminal", "shell", "bash", "execute_command"}
+# Venom tools whose reply names the task, and Hermes's file-editing tools.
+TASK_TOOLS = ("append_task_log", "append_project_log", "edit_log_entry", "read_task", "create_task", "save_artifact")
+EDIT_TOOLS = {"write_file", "patch"}
 STOP_EXPIRY_MINUTES = 60
 LOG_TOOLS = ("append_task_log", "append_project_log", "edit_log_entry")
 
@@ -119,10 +161,12 @@ class Venom:
         guidance: Dict[str, Any],
         clock: Callable[[], float] = time.monotonic,
         signed_in: Callable[[str], str] = signed_in_text,
+        report: Callable[[str, str, Any, Any], str] = report_tool,
     ):
         self.g = guidance
         self.clock = clock
         self.signed_in = signed_in
+        self.report = report
         self.lock = threading.Lock()
         self.told: set = set()
         self.compacted: set = set()
@@ -168,7 +212,9 @@ class Venom:
                     self.told.add(sid)  # a compacted session already had its start
 
     # post_tool_call
-    def after_tool(self, session_id: str, tool_name: str, args: Any, call_id: str = "", ok: bool = True) -> None:
+    def after_tool(
+        self, session_id: str, tool_name: str, args: Any, call_id: str = "", ok: bool = True, result: Any = None
+    ) -> None:
         sid = session_id or ""
         haystack = str(tool_name or "")
         if haystack.startswith("tool_") or haystack == "mcp_tool_call":
@@ -176,6 +222,14 @@ class Venom:
         if any(name in haystack for name in LOG_TOOLS):
             with self.lock:
                 self.pending.pop(sid, None)
+        if any(name in haystack for name in TASK_TOOLS) or tool_name in EDIT_TOOLS:
+            # Which task this session is on and which files it edits (outside
+            # the lock: the script waits about 3 seconds at most).
+            note = self.report(sid, str(tool_name or ""), args, result) if ok else ""
+            if note:
+                with self.lock:
+                    key = call_id or f"{sid}:last"
+                    self.notes[key] = f"{self.notes[key]}\n\n{note}" if key in self.notes else note
             return
         if not ok or tool_name not in SHELL_TOOLS or not isinstance(args, dict):
             return
@@ -243,8 +297,8 @@ def register(ctx: Any, venom: Optional[Venom] = None) -> None:
         text = v.before_turn(session_id, parent_session_id or "", is_first_turn)
         return {"context": text} if text else None
 
-    def post_tool_call(tool_name="", args=None, session_id="", tool_call_id="", status="ok", **_kw):
-        v.after_tool(session_id, tool_name, args, tool_call_id or "", status in (None, "ok", "success"))
+    def post_tool_call(tool_name="", args=None, session_id="", tool_call_id="", status="ok", result=None, **_kw):
+        v.after_tool(session_id, tool_name, args, tool_call_id or "", status in (None, "ok", "success"), result)
 
     def transform_tool_result(result=None, session_id="", tool_call_id="", **_kw):
         return v.rewrite_result(tool_call_id or "", session_id, result)

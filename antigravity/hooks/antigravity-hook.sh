@@ -3,7 +3,8 @@
 # Antigravity hooks read JSON on stdin and answer with JSON on stdout.
 #
 #   session-start    -> {"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}
-#   post-tool        -> remembers a milestone reminder (PostToolUse cannot add text)
+#   post-tool        -> remembers a milestone reminder, or what Venom answers
+#                       after a file edit (PostToolUse cannot add text)
 #   pre-invocation   -> {"injectSteps":[{"ephemeralMessage":"..."}]} with it, before the next model call
 #   stop             -> {"decision":"continue","reason":"..."}
 #
@@ -42,15 +43,29 @@ case $event in
     name=$(printf '%s' "$input" | tr '\n' ' ' | grep -o -E '"id"[[:space:]]*:[[:space:]]*"[^"]*"[[:space:]]*,[[:space:]]*"name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed -E 's/.*"name"[[:space:]]*:[[:space:]]*"//; s/"$//')
     [ -n "$name" ] || name=$(json_value name)
     command=""
+    payload='{}'
     case $name in
       run_command) command=$(json_value CommandLine) ;;
       *append_task_log* | *append_project_log* | *edit_log_entry*) ;;
+      # File edits: the core reads the path (TargetFile, Path) from the
+      # call's arguments and tells Venom, which may warn of another session.
+      write_to_file | replace_file_content | multi_replace_file_content | write_file | edit_file)
+        [ -n "$(json_value error)" ] && exit 0
+        payload=$input
+        ;;
       *) exit 0 ;;
     esac
     # A tool error means the command did not run: no milestone.
     [ -n "$command" ] && [ -n "$(json_value error)" ] && exit 0
-    text=$(core_run post-tool '{}' "$command" "$name")
-    if [ -n "$text" ]; then
+    text=$(core_run post-tool "$payload" "$command" "$name")
+    if [ "$payload" != '{}' ]; then
+      # After an edit, Venom's answer joins what is already waiting (the
+      # texts are escaped for JSON: \n\n between them).
+      if [ -n "$text" ] && state_ok; then
+        old=$(cat "$outbox" 2>/dev/null)
+        printf '%s\n' "${old:+$old\\n\\n}$text" > "$outbox"
+      fi
+    elif [ -n "$text" ]; then
       state_ok && printf '%s\n' "$text" > "$outbox"
     elif [ -z "$command" ]; then
       rm -f "$outbox"

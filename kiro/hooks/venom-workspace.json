@@ -48,12 +48,24 @@
     },
     {
       "name": "venom-log-clears-stop",
-      "description": "Venom: a log call clears the pending end-of-turn question",
+      "description": "Venom: a log call clears the pending end-of-turn question; task reads and writes tell Venom which task this session is on",
       "trigger": "PostToolUse",
-      "matcher": ".*(append_task_log|append_project_log|edit_log_entry)",
+      "matcher": ".*(append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact)",
       "action": {
         "type": "command",
         "command": "f=.kiro/hooks/venom/venom-hook.sh; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/$f\"; [ -f \"$f\" ] && VENOM_HOOK_FORMAT=text sh \"$f\" post-tool || true"
+      },
+      "timeout": 10,
+      "enabled": true
+    },
+    {
+      "name": "venom-file-edit",
+      "description": "Venom: tell Venom which files this session edits, and warn when another session of yours has taken them",
+      "trigger": "PostToolUse",
+      "matcher": "write",
+      "action": {
+        "type": "command",
+        "command": "f=.kiro/hooks/venom/venom-hook.sh; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/$f\"; [ -f \"$f\" ] && VENOM_HOOK_FORMAT=text VENOM_HOOK_EDIT=1 sh \"$f\" post-tool || true"
       },
       "timeout": 10,
       "enabled": true

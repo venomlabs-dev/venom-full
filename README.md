@@ -22,9 +22,14 @@ What the hooks do:
 - **Compaction and subagents**: guidance before and after compaction keeps
   the task in view, and subagents report to their parent instead of writing.
 - **New mentions** from teammates show up on your next prompt.
-- **Several sessions on one task** (Claude Code): when another of your
-  sessions has taken part of a task, an agent hears about it when it reads
-  the task, and again if it edits files in that part.
+- **Several sessions on one task**: when another of your sessions has taken
+  part of a task, an agent hears about it when it reads the task, and again
+  if it edits files in that part. Claude Code, Cowork and Amp call Venom for
+  this directly; Codex sends its session with each Venom call and its hooks
+  report `apply_patch` edits. The other agents' hooks report task reads and
+  file edits when they are signed in (see below); where an agent can't show
+  hook text to the model (OpenHands), Venom still tracks the session, and
+  Antigravity's hooks see no tool results, so they report edits only.
 
 Anthropic's and OpenAI's plugin directories don't accept hooks from us, so
 Venom Full isn't listed there. It installs from the Venom marketplace, the
@@ -88,10 +93,15 @@ you and show you the link. `status` shows who is signed in, and `logout` signs
 out. You can also disconnect "Venom hooks on <machine>" under Settings → Agent
 connection in Venom.
 
-- **What it can do:** only fetch that start-of-session list. It can't read or
-  change your tasks.
+- **What it can do:** fetch that start-of-session list and report which task
+  a session reads or writes and which files it edits. It can't read or change
+  your tasks.
 - **Where it's kept:** `~/.config/venom/hooks-token` (or
   `$XDG_CONFIG_HOME/venom`), readable only by you. Never the system keychain.
+- **After a Venom task read or write, and after a file edit**, the hooks
+  also tell Venom which task this session is on and which files it changed
+  (the tool's reply, or the file paths), so your other sessions on the task
+  see each other. Each report waits 3 seconds at most.
 - **When it can't reach Venom** (signed out, offline, or no answer within 3
   seconds), the hooks use their fixed texts, as before. While signed out, the
   agent hears how to sign in at most once a day.
@@ -159,6 +169,15 @@ Every hook tells the server which Venom Full version it belongs to (from 0.17.0)
 so the server can tell an agent on an old release to update, with its app's
 update steps. Release a version by changing `.claude-plugin/plugin.json` and the
 other manifests, then `npm run sync`: it stamps the version into every hook.
+
+[hooks-changed.json](hooks-changed.json) names, for each app (by the slug its
+hooks send as `agent`), the Venom Full version where that app's hooks last
+changed in a way worth updating for. The server asks an app's users to update
+only when their version is older than that entry, not on every release. Bump
+an app's entry to the new version only when its hooks change (its config, its
+wrapper, the shared script's behaviour it uses, or its plugin code); a release
+that only touches other apps leaves it as it is. `npm test` checks that every
+app has an entry and that none is above the package version.
 
 The `opencode/` and `amp/` folders hold the OpenCode and Amp plugins. Claude
 Code and Codex ignore them.

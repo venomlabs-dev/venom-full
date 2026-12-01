@@ -13,7 +13,7 @@
               "event": "SessionStart",
               "source": "${source}",
               "session_id": "${session_id}",
-              "plugin_version": "0.18.0"
+              "plugin_version": "0.19.0"
             },
             "timeout": 10,
             "statusMessage": "Loading Venom guidance..."
@@ -30,7 +30,7 @@
             "tool": "get_guidance",
             "input": {
               "event": "SubagentStart",
-              "plugin_version": "0.18.0"
+              "plugin_version": "0.19.0"
             },
             "timeout": 10,
             "statusMessage": "Loading Venom guidance..."
@@ -48,7 +48,7 @@
             "input": {
               "event": "UserPromptSubmit",
               "session_id": "${session_id}",
-              "plugin_version": "0.18.0"
+              "plugin_version": "0.19.0"
             },
             "timeout": 10
           }
@@ -67,9 +67,27 @@
               "event": "PostToolUse",
               "command": "${tool_input.command}",
               "session_id": "${session_id}",
-              "plugin_version": "0.18.0"
+              "plugin_version": "0.19.0"
             },
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^apply_patch$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "venom",
+            "tool": "get_guidance",
+            "input": {
+              "event": "PostToolUse",
+              "tool": "${tool_name}",
+              "tool_response": "${tool_response}",
+              "session_id": "${session_id}",
+              "plugin_version": "0.19.0"
+            },
+            "timeout": 3
           }
         ]
       },
@@ -84,7 +102,7 @@
               "event": "PostToolUse",
               "tool": "${tool_name}",
               "session_id": "${session_id}",
-              "plugin_version": "0.18.0"
+              "plugin_version": "0.19.0"
             },
             "timeout": 10
           }
@@ -102,7 +120,7 @@
               "event": "Stop",
               "session_id": "${session_id}",
               "stop_hook_active": "${stop_hook_active}",
-              "plugin_version": "0.18.0"
+              "plugin_version": "0.19.0"
             },
             "timeout": 10
           }
