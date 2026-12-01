@@ -224,8 +224,14 @@ class Venom:
                 self.pending.pop(sid, None)
         if any(name in haystack for name in TASK_TOOLS) or tool_name in EDIT_TOOLS:
             # Which task this session is on and which files it edits (outside
-            # the lock: the script waits about 3 seconds at most).
-            note = self.report(sid, str(tool_name or ""), args, result) if ok else ""
+            # the lock: the script waits about 3 seconds at most). A generic
+            # MCP call names its server and tool in its arguments.
+            name = str(tool_name or "")
+            if name == "mcp_tool_call" and isinstance(args, dict):
+                server = args.get("server") or args.get("server_name") or ""
+                inner = args.get("tool") or args.get("tool_name") or args.get("name") or ""
+                name = f"mcp__{server}__{inner}" if inner else name
+            note = self.report(sid, name, args, result) if ok else ""
             if note:
                 with self.lock:
                     key = call_id or f"{sid}:last"

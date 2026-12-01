@@ -345,9 +345,22 @@ post_report() {
 # the same name reports nothing.
 report_venom() {
   can_report || return 0
+  venom_tool "$tool" || return 0
   rk=$(result_key) || return 0
   out=${input#*"\"$rk\""}
   out=${out#*:}
+  out=$(printf '%s' "$out" | sed '1s/^[[:space:]]*//')
+  # Only the result: a string value ends at its closing quote; after an
+  # object, the host's own keys (the agent's input, the working folder) are
+  # cut off.
+  case $out in
+    '"'*) out=$(printf '%s' "$out" | head -n 1 | LC_ALL=C sed -E 's/^("([^"\\]|\\.)*").*$/\1/') ;;
+    *)
+      for k in tool_input toolArgs toolInput tool_use_id parameters arguments cwd transcript_path hook_event_name session_id; do
+        out=${out%%"\"$k\""*}
+      done
+      ;;
+  esac
   entry=$(hex_after entry_id "$out")
   task=$(printf '%s' "$out" | grep -o -E '[\\]*"task[\\]*"[[:space:]]*:[[:space:]]*\{[[:space:]]*[\\]*"id[\\]*"[[:space:]]*:[[:space:]]*[\\]*"[0-9a-f]{32}' | head -n 1 | grep -o -E '[0-9a-f]{32}$')
   [ -n "$task" ] || task=$(hex_after task_id "$out")
@@ -355,14 +368,24 @@ report_venom() {
   # The written entry, after an append only (an edit names an older entry).
   [ -n "${appended:-}" ] || entry=""
   session_key
-  # The reply as the host gave it, from the value on (it can run on past it:
-  # the rest of the payload), 200 KB at most, from a file: never on a
+  # The reply as the host gave it, 200 KB at most, from a file: never on a
   # command line, whatever its size.
   body="$dir/$session.reply.$$"
-  (umask 077 && printf '%s' "$out" | sed '1s/^[[:space:]]*//' | head -c 200000 | utf8 > "$body") 2>/dev/null || return 0
-  post_report --data-urlencode "tool=$tool" --data-urlencode "tool_response@$body" \
-    ${entry:+--data-urlencode "entry_id=$entry"} ${task:+--data-urlencode "task_id=$task"}
+  (umask 077 && printf '%s' "$out" | head -c 200000 | utf8 > "$body") 2>/dev/null
+  if [ -s "$body" ]; then
+    post_report --data-urlencode "tool=$tool" --data-urlencode "tool_response@$body" \
+      ${entry:+--data-urlencode "entry_id=$entry"} ${task:+--data-urlencode "task_id=$task"}
+  fi
   rm -f "$body"
+}
+
+# A Venom tool by its full name: what the host adds around the tool's own
+# name (mcp__venom__, venom., _venom, MCP:) names no server, or names one
+# with "venom" in it. Another server's read_task never reports.
+venom_tool() {
+  rest=$(printf '%s' "$1" | sed -E 's/(append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact)//' | tr 'A-Z' 'a-z')
+  case $rest in *venom*) return 0 ;; esac
+  [ -z "$(printf '%s' "$rest" | sed 's/mcp//g' | tr -d '_.:/@ -')" ]
 }
 
 # The host's own file-editing tools. A hook the host already limits to its
@@ -390,14 +413,16 @@ PATH_KEYS='(file_path|filePath|path|Path|target_file|TargetFile|targetFile|absol
 edit_paths() {
   part=$input
   rk=$(result_key) && part=${input%%"\"$rk\""*}
-  found=$(printf '%s' "$part" | grep -o -E "(^|[^\\])\"$PATH_KEYS\"[[:space:]]*:[[:space:]]*\"[^\"\\]+" |
-    sed -E 's/^[^"]*"[A-Za-z_]+"[[:space:]]*:[[:space:]]*"//')
-  [ -n "$found" ] || found=$(printf '%s' "$part" | grep -o -E "(^|[^\\])\\\\\"$PATH_KEYS\\\\\"[[:space:]]*:[[:space:]]*\\\\\"[^\"\\]+" |
-    sed -E 's/^[^\\]*\\"[A-Za-z_]+\\"[[:space:]]*:[[:space:]]*\\"//')
+  found=""
+  # A patch names its files in its own lines; text it adds may hold "path".
   case $tool in
-    *atch*) found="$found
-$(printf '%s' "$part" | grep -o -E '\*\*\* (Add File|Update File|Delete File|Move to): [^"\\]+' | sed -E 's/^\*\*\* [A-Za-z ]+: //')" ;;
+    *atch*) found=$(printf '%s' "$part" | grep -o -E '\*\*\* (Add File|Update File|Delete File|Move to): [^"\\]+' | sed -E 's/^\*\*\* [A-Za-z ]+: //') ;;
   esac
+  # A value with escapes in it (a backslash, \u00e9) is skipped, never cut short.
+  [ -n "$found" ] || found=$(printf '%s' "$part" | grep -o -E "(^|[^\\])\"$PATH_KEYS\"[[:space:]]*:[[:space:]]*\"[^\"\\]+\"" |
+    sed -E 's/^[^"]*"[A-Za-z_]+"[[:space:]]*:[[:space:]]*"//; s/"$//')
+  [ -n "$found" ] || found=$(printf '%s' "$part" | grep -o -E "(^|[^\\])\\\\\"$PATH_KEYS\\\\\"[[:space:]]*:[[:space:]]*\\\\\"[^\"\\]+\\\\\"" |
+    sed -E 's/^[^\\]*\\"[A-Za-z_]+\\"[[:space:]]*:[[:space:]]*\\"//; s/\\"$//')
   printf '%s\n' "$found" | sed -E 's/[[:space:]]+$//' |
     LC_ALL=C awk 'length($0) > 0 && length($0) <= 4096 && !seen[$0]++' | head -n 10
 }

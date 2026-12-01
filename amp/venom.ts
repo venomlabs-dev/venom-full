@@ -176,16 +176,10 @@ export default function venom(amp: PluginAPI) {
 			// A log lets the end-of-turn check see that the milestone was logged;
 			// the reply tells Venom which task this thread is on, and the answer
 			// may name another session of the user's working on it.
-			return deliver(
-				contextOf(
-					await guidance(ctx.tools, {
-						event: 'PostToolUse',
-						tool,
-						session_id: thread,
-						tool_response: replyText(event.output),
-					}),
-				),
-			)
+			// Another server's tool of the same name: its reply stays out of Venom.
+			const input: Input = { event: 'PostToolUse', tool, session_id: thread }
+			if (/venom/i.test(event.tool)) input.tool_response = replyText(event.output)
+			return deliver(contextOf(await guidance(ctx.tools, input)))
 		}
 		// File edits: each changed file, so Venom can warn when it lies in a part
 		// of a task another session of the user's has taken.

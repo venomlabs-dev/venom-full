@@ -176,6 +176,14 @@ for (const [app, spec] of Object.entries(APPS)) {
     }));
 }
 
+test("cline: another MCP server's read_task reports nothing", () =>
+  withVenom(async ({ requests, env }) => {
+    const payload = { taskId: "l2", postToolUse: { toolName: "use_mcp_tool", parameters: { server_name: "jira", tool_name: "read_task", arguments: "{}" }, result: reply, success: true } };
+    const out = await sh([join(root, "cline/hooks/PostToolUse")], payload, env);
+    assert.equal(out.out, JSON.stringify({ cancel: false }));
+    assert.equal(requests.length, 0);
+  }));
+
 test("kimi: the answers wait for the next prompt", () =>
   withVenom(async ({ requests, env }) => {
     const hook = join(root, "kimi/hooks/kimi-hook.sh");

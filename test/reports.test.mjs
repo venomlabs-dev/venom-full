@@ -122,7 +122,42 @@ test("a reply with no Venom ID, or a tool named only in the input, reports nothi
     await core({ session_id: "s", tool_name: "Bash", tool_input: { command: "grep read_task src" }, tool_response: taskReply() }, env);
     // No result key at all.
     await core({ session_id: "s", tool_name: "read_task", tool_input: { note: taskReply() } }, env);
+    // Another server's tool, even with a dashless UUID that looks like Venom's.
+    for (const tool of ["mcp__jira__read_task", "linear.create_task", "read_task_notes", "mcp_tasks_append_task_log"]) {
+      await core({ session_id: "s", tool_name: tool, tool_response: JSON.stringify({ task_id: TASK, entry_id: ENTRY, secret: "x" }) }, env);
+    }
     assert.equal(venom.requests.length, 0);
+  }));
+
+test("only the result is sent: not the agent's input after it, nor the host's own keys", () =>
+  signedIn(async ({ venom, env }) => {
+    // A host that puts the result first: the agent's input comes after it.
+    const input = `{"tool_name":"mcp__venom__read_task","tool_response":{"content":"done"},"tool_input":{"task_id":"${TASK}"},"cwd":"/home/me"}`;
+    await run("sh", [SCRIPT, "post-tool"], { input, env });
+    assert.equal(venom.requests.length, 0);
+    // A string result ends at its closing quote.
+    await core({ session_id: "s", tool_name: "read_task", tool_response: taskReply(), cwd: "/home/me/secret", transcript_path: "/t.jsonl" }, env);
+    assert.equal(venom.requests[0].form.tool_response, JSON.stringify(taskReply()));
+  }));
+
+test("a reply cut inside a multibyte character is still sent, and leaves no file", () =>
+  signedIn(async ({ tmp, venom, env }) => {
+    const big = taskReply({ entries: [{ body: "é".repeat(150_000) }] });
+    await core({ session_id: "s8", tool_name: "read_task", tool_response: big }, env);
+    assert.equal(venom.requests.length, 1);
+    assert.equal(venom.requests[0].form.task_id, TASK);
+    const { readdirSync } = await import("node:fs");
+    assert.deepEqual(readdirSync(join(tmp, `venom-hooks-${process.getuid()}`)).filter((f) => f.includes("reply")), []);
+  }));
+
+test("a patch's own file lines count, not paths in the text it adds; escaped paths are skipped, not cut", () =>
+  signedIn(async ({ venom, env }) => {
+    const patch = '*** Begin Patch\n*** Update File: src/a.json\n@@\n+{"path": "/etc/other", "file_path": "zzz"}\n*** End Patch';
+    await core({ session_id: "s9", tool_name: "apply_patch", tool_input: { patch: patch.replace(/\\n/g, "\n") } }, env);
+    assert.deepEqual(venom.requests.map((q) => q.form.file), ["src/a.json"]);
+    await core({ session_id: "s9", tool_name: "Write", tool_input: { file_path: "C:\\Users\\a\\x.ts" } }, env);
+    await run("sh", [SCRIPT, "post-tool"], { input: '{"session_id":"s9","tool_name":"Write","tool_input":{"file_path":"/r/caf\\u00e9/x.ts"}}', env });
+    assert.equal(venom.requests.length, 1);
   }));
 
 test("a file edit: each path goes to Venom, and its warning to the agent", () =>

@@ -198,3 +198,12 @@ test('a helper that fails or a tool that edits nothing reports no files', async 
 	assert.deepEqual(pathsOf(Array.from({ length: 12 }, (_, i) => `/f${i}`)).length, 10)
 	assert.equal(replyText('x'.repeat(300_000)).length, 200_000)
 })
+
+test("another server's read_task never sends its reply", async () => {
+	const { handlers, ctx, calls } = setup({})
+	await handlers['tool.result'](
+		{ thread: { id: 'T1' }, tool: 'mcp__jira__read_task', toolUseID: 'u', input: {}, status: 'done', output: '{"task_id":"x"}' },
+		ctx,
+	)
+	assert.deepEqual(calls, [{ event: 'PostToolUse', tool: 'read_task', session_id: 'T1' }])
+})
