@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import venom, { bareTool, contextOf, stopReason } from '../venom.ts'
+
+const VERSION = JSON.parse(readFileSync(new URL('../../.claude-plugin/plugin.json', import.meta.url), 'utf8')).version
 
 type Handler = (event: any, ctx: any) => any
 
@@ -21,7 +24,10 @@ function setup(answers: Record<string, string>, { parent = null as string | null
 		tools: {
 			call: async (name: string, input: any) => {
 				if (name !== 'venom.get_guidance') throw new Error('unknown tool')
-				calls.push(input)
+				// Every call names Venom Full's version, so the server can ask for an update.
+				const { plugin_version, ...rest } = input
+				assert.equal(plugin_version, VERSION)
+				calls.push(rest)
 				return { content: [{ type: 'text', text: answers[input.event] ?? '' }] }
 			},
 		},

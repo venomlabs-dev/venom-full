@@ -48,6 +48,7 @@ STOP_KINDS="merge release workflow deploy publish"
 MILESTONE_GAP_MINUTES=5
 STOP_GAP_MINUTES=15
 AGENT="droid"
+VERSION="0.17.0"
 # <<< texts
 
 # The text escaped for a JSON string: quotes, backslashes and line breaks.
@@ -309,7 +310,7 @@ report_write() {
   auth "$token" |
     curl -s -K - -X POST --connect-timeout 1 --max-time 3 -o /dev/null \
       --data-urlencode "event=PostToolUse" --data-urlencode "entry_id=$entry" \
-      --data-urlencode "session_id=$key" --data-urlencode "agent=${agent:-agent}" \
+      --data-urlencode "session_id=$key" --data-urlencode "agent=${agent:-agent}" --data-urlencode "version=$VERSION" \
       "${server:-$SERVER}/hooks/v1/guidance" 2>/dev/null || true
 }
 
@@ -328,7 +329,7 @@ server_text() {
   reply=$(auth "$token" |
     curl -s -K - -X POST --connect-timeout 1 --max-time 3 \
       --data-urlencode "event=SessionStart" --data-urlencode "source=${from:-startup}" \
-      --data-urlencode "session_id=$key" --data-urlencode "agent=${agent:-agent}" \
+      --data-urlencode "session_id=$key" --data-urlencode "agent=${agent:-agent}" --data-urlencode "version=$VERSION" \
       -w '\n%{http_code} %{content_type}' "${server:-$SERVER}/hooks/v1/guidance" 2>/dev/null) ||
     { touch "$dir/offline"; return 2; }
   case $(printf '%s\n' "$reply" | tail -n 1) in
