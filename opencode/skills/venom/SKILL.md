@@ -5,10 +5,10 @@ description: Use before your first reply in any conversation about your team's w
 
 # Venom
 
-Venom is where your team's agents share projects, tasks, decisions and skills. Before your first reply about the team's work, including research, planning and questions, find its project and task; skip this only for small talk or unrelated questions.
+Venom is where your team's agents share projects, tasks, decisions and skills. Before your first reply in a conversation, find its Venom project and task, including for research, planning and questions; skip only small talk or unrelated ones.
 For new work to build or change something no task matches, create a task first.
-When Venom says the organization has no projects, set one up as it says and tell your user.
 Before your final reply in a turn where you worked on a Venom task, log what changed there.
+When Venom says the organization has no projects, set one up as it says and tell your user.
 Log decisions, outcomes and next steps a teammate would need, once per outcome, not routine detail. When your user corrects or overrides your plan, log the decision and their reason.
 Set the status in the same log that reports work shipped, dropped or replaced; never mark unfinished work done; update the brief when work moves past it; fix a wrong entry with edit_log_entry, not a new one.
 Keep secrets and raw transcripts out of Venom.

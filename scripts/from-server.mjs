@@ -10,10 +10,11 @@
 // Venom's code). After an update, run node scripts/sync-shared.mjs.
 //
 // Which server text each key carries:
-//   session_start  the first three lines of INSTRUCTIONS (find the task before
-//                  the first reply, create one for new work, log before the
-//                  final reply), printed only when the server's own
-//                  session-start text didn't come (signed out, offline)
+//   session_start  the INSTRUCTIONS lines that find the task before the first
+//                  reply, create one for new work and log before the final
+//                  reply (picked by their words), printed only when the
+//                  server's own session-start text didn't come (signed out,
+//                  offline)
 //   pre_compact    PRE_COMPACT
 //   compacted      COMPACTED
 //   subagent       SUBAGENT
@@ -45,6 +46,16 @@ for node in tree.body:
             consts[node.targets[0].id] = ast.literal_eval(node.value)
         except ValueError:
             pass
+# The signed-out session start: the INSTRUCTIONS lines that find the task,
+# create one for new work and log before the final reply, picked by their
+# words so a reorder can't drop one.
+def start_lines(instructions):
+    lines = instructions.split("\n")
+    want = ("Before your first reply", "create a task first", "Before your final reply")
+    picked = [next((l for l in lines if w in l), None) for w in want]
+    if None in picked:
+        sys.exit("guidance.py: INSTRUCTIONS lacks a session-start line: " + want[picked.index(None)])
+    return " ".join(picked)
 def text(node):
     return "".join(p.value if isinstance(p, ast.Constant) else "{what}" for p in node.values)
 fstrings = [text(n) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr)]
@@ -54,7 +65,7 @@ def one(test, name):
         sys.exit(f"guidance.py: expected one {name} text, found {len(found)}")
     return found[0]
 print(json.dumps({
-    "session_start": " ".join(consts["INSTRUCTIONS"].split("\n")[:3]),
+    "session_start": start_lines(consts["INSTRUCTIONS"]),
     "pre_compact": consts["PRE_COMPACT"],
     "compacted": consts["COMPACTED"],
     "subagent": consts["SUBAGENT"],

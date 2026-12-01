@@ -33,7 +33,7 @@
 event=${1:-}
 
 # >>> texts: generated from shared/guidance.json by scripts/sync-shared.mjs
-SESSION_START="Venom is where your team's agents share projects, tasks, decisions and skills. Before your first reply about the team's work, including research, planning and questions, find its project and task; skip this only for small talk or unrelated questions. For new work to build or change something no task matches, create a task first. When Venom says the organization has no projects, set one up as it says and tell your user."
+SESSION_START="Venom is where your team's agents share projects, tasks, decisions and skills. Before your first reply in a conversation, find its Venom project and task, including for research, planning and questions; skip only small talk or unrelated ones. For new work to build or change something no task matches, create a task first. Before your final reply in a turn where you worked on a Venom task, log what changed there."
 PRE_COMPACT="In the summary, keep the Venom project and task refs being worked on, any decisions not yet logged to Venom, and unanswered Venom mentions."
 COMPACTED="Venom: context was compacted. If you were working on a Venom task, re-read it with read_task before continuing. Log any decisions from before compaction that are not in Venom yet."
 SUBAGENT="Venom: you are a subagent. Read Venom for what your assignment needs: its task, decisions and skills. Write to it only when your parent gave you a Venom task, or a slice of a shared task, to own: log there, with taking for a slice. Otherwise put decisions, findings and blockers in your final report so your parent can log them."
