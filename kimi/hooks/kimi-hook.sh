@@ -67,7 +67,7 @@ case $event in
         # session of the user's on the task or the file) waits for the next
         # prompt anyway: the report runs in the background, so the tool
         # doesn't wait for it.
-        ( enqueue "$(core_text post-tool "$tool")" ) </dev/null >/dev/null 2>&1 &
+        (exec </dev/null >/dev/null 2>&1; enqueue "$(core_text post-tool "$tool")") &
         ;;
     esac
     ;;

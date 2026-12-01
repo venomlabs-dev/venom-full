@@ -299,12 +299,17 @@ test("another server's x.edit is not a file edit; Vibe's file_system.write_file 
 test("hosts that can't show the answer don't wait for it", () =>
   signedIn(
     async ({ venom, env }) => {
-      const r = await core({ session_id: "s11", tool_name: "Write", tool_input: { file_path: "/repo/a.ts" } }, { ...env, VENOM_HOOK_BACKGROUND: "1" });
-      assert.equal(r.code, 0);
-      assert.equal(r.out, "");
-      assert.ok(r.ms < 1000, `${r.ms} ms`);
-      for (let i = 0; i < 40 && !venom.requests.length; i++) await new Promise((t) => setTimeout(t, 50));
-      assert.equal(venom.requests[0]?.form.file, "/repo/a.ts");
+      // Every shell: dash once kept the host's pipes open in the background job.
+      const found = ["sh", "bash", "dash"].filter((cmd) => spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0);
+      for (const [i, shell] of found.entries()) {
+        const payload = { session_id: "s11", tool_name: "Write", tool_input: { file_path: `/repo/${shell}.ts` } };
+        const r = await run(shell, [SCRIPT, "post-tool"], { input: JSON.stringify(payload), env: { ...env, VENOM_HOOK_BACKGROUND: "1" } });
+        assert.equal(r.code, 0);
+        assert.equal(r.out, "");
+        assert.ok(r.ms < 1000, `${shell}: ${r.ms} ms`);
+        for (let n = 0; n < 40 && venom.requests.length <= i; n++) await new Promise((t) => setTimeout(t, 50));
+        assert.equal(venom.requests[i]?.form.file, `/repo/${shell}.ts`);
+      }
     },
     (req, res) => setTimeout(() => { res.writeHead(200, { "Content-Type": "text/plain" }); res.end("late"); }, 1500),
   ));

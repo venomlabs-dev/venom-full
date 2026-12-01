@@ -551,7 +551,9 @@ named=$tool
 report() {
   [ "${#input}" -le 1000000 ] || exit 0
   if [ "${VENOM_HOOK_BACKGROUND:-}" = 1 ]; then
-    ("$1" </dev/null >/dev/null 2>&1 &)
+    # exec, not a redirect on the call: dash keeps copies of the host's
+    # pipes open across a redirected function call, and the host would wait.
+    (exec </dev/null >/dev/null 2>&1; "$1") &
     exit 0
   fi
   say "$("$1")"
