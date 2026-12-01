@@ -62,3 +62,25 @@ test("every package manifest carries the same version as Claude Code's", async (
   assert.ok(seen.some(([file]) => file === "hermes/plugin.yaml"), "hermes/plugin.yaml must be checked");
   for (const [file, version] of seen) assert.equal(version, want, file);
 });
+
+test("Claude Code reports Venom task reads and writes, and file edits, with the session", () => {
+  const post = json("hooks/claude-hooks.json").hooks.PostToolUse;
+  const groupFor = (tool) => post.filter((g) => new RegExp(g.matcher).test(tool));
+  for (const prefix of ["mcp__plugin_venom_venom__", "mcp__claude_ai_Venom__"]) {
+    for (const name of ["append_task_log", "append_project_log", "edit_log_entry", "read_task", "create_task", "save_artifact"]) {
+      const groups = groupFor(prefix + name);
+      assert.equal(groups.length, 1, prefix + name);
+      const input = groups[0].hooks[0].input;
+      assert.equal(input.session_id, "${session_id}");
+      assert.equal(input.tool_response, "${tool_response}");
+    }
+    assert.equal(groupFor(prefix + "list_tasks").length, 0, "reads other than read_task stay quiet");
+  }
+  for (const tool of ["Write", "Edit", "MultiEdit"]) {
+    const groups = groupFor(tool);
+    assert.equal(groups.length, 1, tool);
+    assert.equal(groups[0].hooks[0].input.file, "${tool_input.file_path}");
+    assert.equal(groups[0].hooks[0].input.session_id, "${session_id}");
+  }
+  assert.equal(groupFor("NotebookEdit").length, 0);
+});

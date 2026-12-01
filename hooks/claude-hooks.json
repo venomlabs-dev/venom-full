@@ -13,7 +13,7 @@
               "event": "SessionStart",
               "source": "${source}",
               "session_id": "${session_id}",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10,
             "statusMessage": "Loading Venom guidance..."
@@ -30,7 +30,7 @@
             "tool": "get_guidance",
             "input": {
               "event": "SubagentStart",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10,
             "statusMessage": "Loading Venom guidance..."
@@ -48,7 +48,7 @@
             "input": {
               "event": "UserPromptSubmit",
               "session_id": "${session_id}",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10
           }
@@ -64,7 +64,7 @@
             "tool": "get_guidance",
             "input": {
               "event": "PreCompact",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10,
             "statusMessage": "Loading Venom guidance..."
@@ -84,14 +84,14 @@
               "event": "PostToolUse",
               "command": "${tool_input.command}",
               "session_id": "${session_id}",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10
           }
         ]
       },
       {
-        "matcher": "Write",
+        "matcher": "^(Write|Edit|MultiEdit)$",
         "hooks": [
           {
             "type": "mcp_tool",
@@ -102,14 +102,14 @@
               "tool": "${tool_name}",
               "file": "${tool_input.file_path}",
               "session_id": "${session_id}",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10
           }
         ]
       },
       {
-        "matcher": "mcp__plugin_venom_venom__append_task_log|mcp__plugin_venom_venom__append_project_log|mcp__plugin_venom_venom__edit_log_entry|mcp__claude_ai_Venom__append_task_log|mcp__claude_ai_Venom__append_project_log|mcp__claude_ai_Venom__edit_log_entry",
+        "matcher": "^mcp__(plugin_venom_venom|claude_ai_Venom)__(append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact)$",
         "hooks": [
           {
             "type": "mcp_tool",
@@ -120,7 +120,7 @@
               "tool": "${tool_name}",
               "session_id": "${session_id}",
               "tool_response": "${tool_response}",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10
           }
@@ -137,7 +137,7 @@
               "event": "PostToolUse",
               "tool": "${tool_name}",
               "session_id": "${session_id}",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10
           }
@@ -155,7 +155,7 @@
               "event": "Stop",
               "session_id": "${session_id}",
               "stop_hook_active": "${stop_hook_active}",
-              "plugin_version": "0.17.0"
+              "plugin_version": "0.18.0"
             },
             "timeout": 10
           }
