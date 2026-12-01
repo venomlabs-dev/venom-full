@@ -160,11 +160,11 @@ test("a session named by subagent_spawned gets no stop question", async () => {
   assert.equal(handlers.before_agent_finalize({ sessionKey: "child-1" }, ctx("child-1")), undefined);
 });
 
-test("signed in: projects and mentions come with the session-start text", async () => {
+test("signed in: the server's text with projects and mentions replaces the fixed text", async () => {
   const asked = [];
   const { handlers, queued } = setup({ signedIn: async (key) => (asked.push(key), "Venom projects in Acme you can find work in:\n- Web (web)") });
   await handlers.session_start({ sessionId: "s1", sessionKey: "agent:main:main" }, { sessionId: "s1" });
-  assert.equal(queued[0].text, `${guidance.session_start}\n\nVenom projects in Acme you can find work in:\n- Web (web)`);
+  assert.equal(queued[0].text, "Venom projects in Acme you can find work in:\n- Web (web)");
   assert.deepEqual(asked, ["agent:main:main"]);
 });
 

@@ -25,7 +25,7 @@ const GUIDANCE_TOOLS = ['venom.get_guidance', 'mcp__venom__get_guidance']
 
 // Venom Full's version, set by scripts/sync-shared.mjs: the server tells an
 // agent on an old release to update.
-const VERSION = '0.19.0'
+const VERSION = '0.20.0'
 
 type Input = Record<string, string>
 

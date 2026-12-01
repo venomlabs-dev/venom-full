@@ -11,15 +11,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const guidance = JSON.parse(readFileSync(join(here, "guidance.json"), "utf8"));
 const CORE = join(here, "hooks/venom-hook.sh");
 
-/** What Venom's sign-in adds at session start (`venom-hook.sh session-extra`):
- * the person's projects and unread mentions, or how to sign in. "" on any
- * failure; the script caps its own wait at about 3 seconds. */
+/** The session-start text from the shared script (`venom-hook.sh session-start`):
+ * the Venom server's text when signed in (projects, mentions, where to find
+ * the task), otherwise the fixed text and, once a day, how to sign in. "" on
+ * any failure; the script caps its own wait at about 3 seconds. */
 export function signedInText(session, agent = "openclaw") {
   return new Promise((done) => {
     try {
       const child = execFile(
         "sh",
-        [CORE, "session-extra"],
+        [CORE, "session-start"],
         {
           timeout: 5000,
           env: { ...process.env, VENOM_HOOK_FORMAT: "text", VENOM_HOOK_SESSION: String(session || ""), VENOM_HOOK_AGENT: agent },

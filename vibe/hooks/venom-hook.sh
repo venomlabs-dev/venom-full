@@ -8,8 +8,6 @@
 #   venom-hook.sh login | status | logout
 #
 # Events: session-start, pre-compact, compacted, subagent, post-tool, stop.
-# session-extra prints only what the sign-in adds at session start, for
-# plugins that print their own session-start text.
 # post-tool notes milestones (commit, push, PR, merge, release, deploy...) in
 # the shell command; stop asks once to log after an outcome-type milestone
 # when no Venom log call followed it. Signed in, post-tool also reports Venom
@@ -21,11 +19,12 @@
 # VENOM_HOOK_BACKGROUND=1 where the host can't show the answer anyway;
 # otherwise the script reads the usual keys from the JSON.
 #
-# Signed in (login, once per machine), session start also brings the person's
-# Venom projects and unread mentions from the Venom server. The sign-in is one
-# file only this user can read, shared by every agent's hooks on the machine,
-# never the system keychain. Signed out, offline or slow (3 seconds at most),
-# the hooks print their fixed texts. The text comes out escaped for a JSON
+# Signed in (login, once per machine), session start prints the Venom server's
+# own text: who this session is, the person's projects, unread mentions and
+# where to find the task. The sign-in is one file only this user can read,
+# shared by every agent's hooks on the machine, never the system keychain.
+# Signed out, offline or slow (3 seconds at most), the hooks print their fixed
+# texts instead, and signed out, once a day, how to sign in. The text comes out escaped for a JSON
 # string, on one line; VENOM_HOOK_FORMAT=text prints it as it is.
 #
 # This file is copied into every agent folder by scripts/sync-shared.mjs: edit
@@ -34,12 +33,12 @@
 event=${1:-}
 
 # >>> texts: generated from shared/guidance.json by scripts/sync-shared.mjs
-SESSION_START="Venom: before your first reply about the team's work, find the Venom project and task it belongs to (search with a few keywords, or list_projects and read_task) and check list_mentions. If it is new work to build or change something and no task matches, create one first. Before your final reply, log decisions, outcomes and next steps to that task."
+SESSION_START="Venom: if this request is work to build or change something, find its task or create one with create_task before you start."
 PRE_COMPACT="In the summary, keep the Venom project and task refs being worked on, any decisions not yet logged to Venom, and unanswered Venom mentions."
 COMPACTED="Venom: context was compacted. If you were working on a Venom task, re-read it with read_task before continuing. Log any decisions from before compaction that are not in Venom yet."
-SUBAGENT="Venom: you are a subagent. Read Venom if it helps your assignment, but do not write to it. Put decisions, findings and blockers in your final report so your parent can log them. Exception: if your parent gave you a Venom task to own, log to that task."
+SUBAGENT="Venom: you are a subagent. Read Venom if it helps your assignment. Write to it only when your parent gave you a Venom task, or a slice of a shared task, to own: log there, with taking for a slice. Otherwise put decisions, findings and blockers in your final report so your parent can log them."
 MILESTONE="Venom milestone: {what}. If this moves a Venom task, log it once for the whole ship, not per step: the outcome, its link and the next step. Set done only when the task's own check is met."
-STOP="Venom: {what} this turn and nothing was logged to Venom after it. If it produced a decision, outcome, blocker or next step a teammate would need, log it to the Venom task now, with the commit, PR or deploy as evidence. If the work isn't at a point worth recording yet, don't log anything; just finish your reply."
+STOP="Venom: {what} this turn and nothing was logged after it. If it produced a decision, outcome, blocker or next step a teammate would need, log it on the Venom task now, with the commit, PR or deploy as evidence; if not, just finish your reply."
 WHAT_COMMIT="you committed"
 WHAT_PUSH="you pushed"
 WHAT_PR="you opened a pull request"
@@ -53,7 +52,7 @@ STOP_KINDS="merge release workflow deploy publish"
 MILESTONE_GAP_MINUTES=5
 STOP_GAP_MINUTES=15
 AGENT="vibe"
-VERSION="0.19.0"
+VERSION="0.20.0"
 # <<< texts
 
 # The text escaped for a JSON string: quotes, backslashes and line breaks.
@@ -247,7 +246,7 @@ case $event in
   pre-compact) say "$PRE_COMPACT" ;;
   compacted) say "$COMPACTED" ;;
   subagent) say "$SUBAGENT" ;;
-  session-start | session-extra | post-tool | stop) ;;
+  session-start | post-tool | stop) ;;
   *) exit 0 ;;
 esac
 
@@ -514,20 +513,24 @@ nudge() {
   [ -n "$conf" ] || return 0
   recent "$dir/nudged" 1440 && return 0
   touch "$dir/nudged"
-  printf "Venom hooks aren't signed in on this machine, so they can't show the user's Venom projects and unread mentions. To sign in, the user (or you, for them) can run: sh '%s' login. It prints a link for the user to approve in the browser." "$self"
+  printf "Venom hooks aren't signed in on this machine, so they can't show your user's Venom projects and unread mentions. To sign in, your user (or you, for them) can run: sh '%s' login. It prints a link for your user to approve in the browser." "$self"
 }
 
-if [ "$event" = session-start ] || [ "$event" = session-extra ]; then
+# Session start: the server's text when signed in, which already says where to
+# find the task; otherwise the fixed text, and once a day how to sign in.
+# Plugins that can't run this script fall back to SESSION_START themselves.
+if [ "$event" = session-start ]; then
   # A sign-in approved while its background wait was stopped finishes here.
   login_pending && poll_login 2 >/dev/null 2>&1
-  extra=$(server_text)
-  case $? in 1) extra=$(nudge) ;; 2) extra="" ;; esac
-  if [ "$event" = session-start ]; then
-    say "$SESSION_START${extra:+
+  extra=""
+  served=$(server_text)
+  case $? in
+    0) [ -n "$served" ] && say "$served" ;;
+    1) extra=$(nudge) ;;
+  esac
+  say "$SESSION_START${extra:+
 
 $extra}"
-  fi
-  say "$extra"
 fi
 
 if [ "$event" = stop ]; then

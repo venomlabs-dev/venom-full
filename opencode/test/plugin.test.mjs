@@ -359,7 +359,7 @@ test("milestones: quotes, line breaks, prefixes, gh flags, dry runs and heredocs
   assert.equal(milestone("cat <<EOF > notes.md\ngit push\nEOF"), null);
 });
 
-test("OpenCode 1: signed in, projects and mentions follow the session-start text, fetched once", async () => {
+test("OpenCode 1: signed in, the server's text replaces the fixed text, fetched once", async () => {
   const asked = [];
   signedIn.fetch = async (session) => (asked.push(session), "Venom projects in Acme you can find work in:\n- Web (web)");
   try {
@@ -370,7 +370,7 @@ test("OpenCode 1: signed in, projects and mentions follow the session-start text
     for (let i = 0; i < 2; i++) {
       const system = { system: [] };
       await hooks["experimental.chat.system.transform"]({ sessionID: "s1" }, system);
-      assert.deepEqual(system.system, [SESSION_START, "Venom projects in Acme you can find work in:\n- Web (web)"]);
+      assert.deepEqual(system.system, ["Venom projects in Acme you can find work in:\n- Web (web)"]);
     }
     const child = { system: [] };
     await hooks["experimental.chat.system.transform"]({ sessionID: "child" }, child);

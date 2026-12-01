@@ -102,7 +102,7 @@ class Hooks(unittest.TestCase):
         asked = []
         h, _ = setup(lambda sid: asked.append(sid) or "Venom projects in Acme you can find work in:\n- Web (web)")
         out = h["pre_llm_call"](session_id="s1", parent_session_id="", is_first_turn=True)
-        self.assertEqual(out, {"context": G["session_start"] + "\n\nVenom projects in Acme you can find work in:\n- Web (web)"})
+        self.assertEqual(out, {"context": "Venom projects in Acme you can find work in:\n- Web (web)"})
         self.assertEqual(asked, ["s1"])
         # Subagents report to their parent: no projects or mentions for them.
         h["pre_llm_call"](session_id="child", parent_session_id="s1", is_first_turn=True)
