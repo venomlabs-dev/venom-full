@@ -311,7 +311,7 @@ can_report() {
 # keys after it never go), 200 KB at most. "before" prints what precedes
 # the key, or the whole payload when there is none. Status 1: no result key.
 payload_part() {
-  printf '%s' "$input" | tr '\n\r' '  ' | LC_ALL=C awk -v mode="$1" '
+  printf '%s' "$input" | LC_ALL=C tr '\n\r' '  ' | LC_ALL=C awk -v mode="$1" '
     { s = s $0 }
     END {
       n = split("tool_output tool_response toolResult result_json result tool_result", keys, " ")
@@ -386,7 +386,8 @@ report_venom() {
   # The reply as the host gave it, 200 KB at most, from a file: never on a
   # command line, whatever its size.
   body="$dir/$session.reply.$$"
-  trap 'rm -f "$body"' EXIT HUP INT TERM
+  trap 'rm -f "$body"' EXIT
+  trap 'exit 143' HUP INT TERM
   (umask 077 && printf '%s' "$out" | utf8 > "$body") 2>/dev/null
   if [ -s "$body" ]; then
     post_report --data-urlencode "tool=$tool" --data-urlencode "tool_response@$body" \
@@ -461,7 +462,8 @@ report_edit() {
   sweep
   answers="$dir/$session.edit.$$"
   (umask 077 && mkdir "$answers") 2>/dev/null || return 0
-  trap 'rm -rf "$answers"' EXIT HUP INT TERM
+  trap 'rm -rf "$answers"' EXIT
+  trap 'exit 143' HUP INT TERM
   n=0
   printf '%s\n' "$paths" > "$answers/paths"
   while IFS= read -r path; do
