@@ -33,6 +33,49 @@ export function signedInText(session, agent = "openclaw") {
   });
 }
 
+/** After a Venom task read or write, or a file edit: the shared script
+ * (`venom-hook.sh post-tool`) tells Venom which task this session is on and
+ * which files it changes, and returns what Venom answers (another of the
+ * user's sessions on the task or the file), or "". Signed in only; the
+ * script caps each call at about 3 seconds. */
+export function reportTool(session, tool, input, output, agent = "openclaw") {
+  return new Promise((done) => {
+    try {
+      const child = execFile(
+        "sh",
+        [CORE, "post-tool"],
+        {
+          timeout: 5000,
+          maxBuffer: 1024 * 1024,
+          env: { ...process.env, VENOM_HOOK_FORMAT: "text", VENOM_HOOK_SESSION: String(session || ""), VENOM_HOOK_AGENT: agent, VENOM_HOOK_TOOL: String(tool || "") },
+        },
+        (error, stdout) => done(error ? "" : String(stdout).trim()),
+      );
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(JSON.stringify({ tool_name: tool, tool_input: input ?? {}, tool_response: replyText(output) }));
+    } catch {
+      done("");
+    }
+  });
+}
+
+/** A tool result as text: strings as they are, MCP content parts joined, else JSON. */
+export function replyText(output) {
+  if (typeof output === "string") return output;
+  const parts = output?.content;
+  if (Array.isArray(parts)) return parts.map((p) => (typeof p?.text === "string" ? p.text : "")).join("");
+  try {
+    return JSON.stringify(output ?? "");
+  } catch {
+    return "";
+  }
+}
+
+// Venom tools whose reply names the task, and OpenClaw's file-editing tools.
+export const isVenomTaskTool = (name) =>
+  /append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact/.test(String(name));
+export const isEditTool = (name) => ["write", "edit", "apply_patch"].includes(String(name).toLowerCase());
+
 const MINUTE = 60 * 1000;
 const STOP_EXPIRY_MINUTES = 60;
 const fill = (template, kind) => template.replace("{what}", guidance.milestones[kind]);

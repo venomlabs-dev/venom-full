@@ -63,3 +63,12 @@ agent's context (its docs only say exit-0 stdout is added; nothing was seen work
 - Kiro CLI 3.4.0 installs Powers (`kiro-cli powers install`), but chat needs sign-in, so the
   hooks were NOT run inside Kiro. Not verified: that Kiro loads these files, the exact
   `PreCompaction`/`PostCompaction` names, and that Stop output reaches the model.
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after `PostToolUse` on `read_task`, `create_task`, `save_artifact` and the log tools, and a new `venom-file-edit` hook on the `write` category (copy the updated hook files again). They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as plain stdout (not verified to reach the agent in Kiro). Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

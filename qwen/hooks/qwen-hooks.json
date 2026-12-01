@@ -50,7 +50,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "run_shell_command|append_task_log|append_project_log|edit_log_entry",
+        "matcher": "^(run_shell_command|write_file|edit|replace)$|append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact",
         "hooks": [
           {
             "type": "command",

@@ -62,3 +62,12 @@ kimi/test/kimi.test.mjs` covers the wrapper with payloads shaped like the live
 ones. Not verified: `/plugins install` of this folder, plugin hooks firing from
 the managed copy (`KIMI_PLUGIN_ROOT`), MCP sign-in, and a live Stop
 continuation in the TUI.
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after `PostToolUse` on `read_task`, `create_task`, `save_artifact` and the log tools and on `WriteFile` and `StrReplaceFile`. They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as the queue the next prompt delivers. Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

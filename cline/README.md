@@ -89,3 +89,12 @@ plugins pages, `sdk/examples/hooks`, `apps/vscode/src/sdk/hooks-adapter.ts`,
   `cline config`) was run, and the Cline VS Code extension was not tried.
   What Cline passes to hooks and plugins comes from the documented payloads
   and the source above, not from a live run.
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after every `PostToolUse`; the core acts on `read_task`, `create_task`, `save_artifact` and the log tools (also through `use_mcp_tool`) and on `write_to_file` and `replace_in_file`. They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as `contextModification`. Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

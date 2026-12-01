@@ -53,12 +53,21 @@ case $event in
     tool=$(json_value 'tool_name')
     case $tool in
       *append_task_log* | *append_project_log* | *edit_log_entry*)
-        # A Venom log call: the core drops its pending stop question; drop queued reminders too.
-        core_text post-tool "$tool" >/dev/null
+        # A Venom log call: the core drops its pending stop question; drop
+        # queued reminders too. What Venom answers goes with the next prompt.
+        text=$(core_text post-tool "$tool")
         rm -f "$queue"
+        enqueue "$text"
         ;;
       Bash)
         enqueue "$(core_text post-tool Bash)"
+        ;;
+      WriteFile | StrReplaceFile | *read_task* | *create_task* | *save_artifact*)
+        # After a task read or a file edit, what Venom answers (another
+        # session of the user's on the task or the file) waits for the next
+        # prompt anyway: the report runs in the background, so the tool
+        # doesn't wait for it.
+        (exec </dev/null >/dev/null 2>&1; enqueue "$(core_text post-tool "$tool")") &
         ;;
     esac
     ;;

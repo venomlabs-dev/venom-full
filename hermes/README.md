@@ -51,3 +51,12 @@ node --test 'hermes/test/*.test.mjs'
 - Unit-tested: 16 Python tests (`python3 -m unittest discover hermes/test`), including the milestone rules (env prefixes, `sudo`, `then`, `{`, `gh -R`, dry run, help, heredoc) and the 60-minute expiry of the stop question.
 - Hermes's own install scanner returns SAFE for this plugin.
 - Never installed or run in Hermes. The `hermes plugins install venomlabs-dev/venom-full/hermes` subfolder form comes from Hermes's docs and was not tried.
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after `post_tool_call` for `read_task`, `create_task`, `save_artifact` and the log tools and for `write_file` and `patch`. They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as a note appended to the tool result (`transform_tool_result`). Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

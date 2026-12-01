@@ -71,6 +71,23 @@ case $event in
     esac
     case $cmd in '{'* | '"'*) cmd="" ;; esac
     [ -n "$cmd" ] && export VENOM_HOOK_COMMAND="$cmd"
+    # The tool: postToolUse.toolName (the CLI also has tool_result.name). An
+    # MCP call through use_mcp_tool names the Venom tool in its parameters.
+    tool=$(printf '%s' "$flat" | grep -o -E '"toolName"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 |
+      sed -E 's/^"toolName"[[:space:]]*:[[:space:]]*"//; s/"$//')
+    [ -n "$tool" ] || tool=$(printf '%s' "$flat" | grep -o -E '"tool_result"[[:space:]]*:[[:space:]]*\{[[:space:]]*("id"[[:space:]]*:[[:space:]]*"[^"]*"[[:space:]]*,[[:space:]]*)?"name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 |
+      sed -E 's/.*"name"[[:space:]]*:[[:space:]]*"//; s/"$//')
+    case $tool in
+      use_mcp_tool | use_mcp_server_tool)
+        # server__tool, so the script can tell Venom's tools from another server's.
+        server=$(printf '%s' "$flat" | grep -o -E '[\\]*"server_name[\\]*"[[:space:]]*:[[:space:]]*[\\]*"[A-Za-z0-9_.:-]+' | head -n 1 |
+          sed -E 's/.*:[[:space:]]*[\\]*"//')
+        tool=$(printf '%s' "$flat" | grep -o -E '[\\]*"tool_name[\\]*"[[:space:]]*:[[:space:]]*[\\]*"[A-Za-z0-9_.:-]+' | head -n 1 |
+          sed -E 's/.*:[[:space:]]*[\\]*"//')
+        [ -n "$tool" ] && tool="${server:+${server}__}$tool"
+        ;;
+    esac
+    [ -n "$tool" ] && export VENOM_HOOK_TOOL="$tool"
     reply "$(printf '%s' "$input" | sh "$core" post-tool)"
     ;;
 esac

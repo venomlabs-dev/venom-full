@@ -64,3 +64,12 @@ the `hooks/hooks.json` loader (`{"hooks":{...}}`, with `${extensionPath}` and
 `${/}` substituted) and PreCompress behavior were read from the 0.68.0 bundle
 and the docs. `node --test gemini/test/gemini.test.mjs` runs the wrapper
 against payloads shaped like the docs. A live turn was not run.
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after `AfterTool` on `read_task`, `create_task`, `save_artifact` and the log tools and on `write_file` and `replace`. They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as `additionalContext`. Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

@@ -51,7 +51,11 @@ for (const scope of ["workspace", "user"]) {
     try {
       assert.equal(file.version, "v1");
       const triggers = file.hooks.map((h) => h.trigger);
-      assert.deepEqual(triggers, ["SessionStart", "PreCompaction", "PostCompaction", "PostToolUse", "PostToolUse", "Stop"]);
+      assert.deepEqual(triggers, ["SessionStart", "PreCompaction", "PostCompaction", "PostToolUse", "PostToolUse", "PostToolUse", "Stop"]);
+      // The file-edit hook runs only on Kiro's write tools, and tells the script so.
+      const edit = file.hooks.find((h) => h.name === "venom-file-edit");
+      assert.equal(edit.matcher, "write");
+      assert.match(edit.action.command, /VENOM_HOOK_EDIT=1 sh "\$f" post-tool/);
       for (const h of file.hooks) assert.equal(h.action.type, "command");
     } finally { rmSync(root, { recursive: true, force: true }); }
   });

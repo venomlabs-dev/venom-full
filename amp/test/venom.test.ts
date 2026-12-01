@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import venom, { bareTool, contextOf, stopReason } from '../venom.ts'
+import venom, { bareTool, contextOf, pathsOf, replyText, stopReason } from '../venom.ts'
 
 const VERSION = JSON.parse(readFileSync(new URL('../../.claude-plugin/plugin.json', import.meta.url), 'utf8')).version
 
 type Handler = (event: any, ctx: any) => any
 
-function setup(answers: Record<string, string>, { parent = null as string | null } = {}) {
+function setup(
+	answers: Record<string, string>,
+	{ parent = null as string | null, files = (_e: any): unknown => null } = {},
+) {
 	const handlers: Record<string, Handler> = {}
 	const calls: any[] = []
 	const amp = {
@@ -16,6 +19,7 @@ function setup(answers: Record<string, string>, { parent = null as string | null
 		},
 		helpers: {
 			shellCommandFromToolCall: (e: any) => (e.tool === 'Bash' ? { command: e.input.cmd } : null),
+			filesModifiedByToolCall: files,
 		},
 	}
 	venom(amp as any)
@@ -99,12 +103,12 @@ test('Venom logs are reported so the end-of-turn check sees them', async () => {
 		ctx,
 	)
 	assert.equal(result, undefined)
-	assert.deepEqual(calls[0], { event: 'PostToolUse', tool: 'append_task_log', session_id: 'T1' })
+	assert.deepEqual(calls[0], { event: 'PostToolUse', tool: 'append_task_log', session_id: 'T1', tool_response: '{}' })
 	await handlers['tool.result'](
 		{ thread: { id: 'T1' }, tool: 'mcp__venom__append_project_log', toolUseID: 'v', input: {}, status: 'done', output: {} },
 		ctx,
 	)
-	assert.deepEqual(calls[1], { event: 'PostToolUse', tool: 'append_project_log', session_id: 'T1' })
+	assert.deepEqual(calls[1], { event: 'PostToolUse', tool: 'append_project_log', session_id: 'T1', tool_response: '{}' })
 	await handlers['tool.result'](
 		{ thread: { id: 'T1' }, tool: 'venom.append_task_log', toolUseID: 'w', input: {}, status: 'error', output: {} },
 		ctx,
@@ -158,4 +162,48 @@ test('no changes.prompt handler; session.start without a thread does nothing', a
 	const { handlers, ctx } = setup({})
 	assert.equal(handlers['changes.prompt'], undefined)
 	assert.equal(await handlers['session.start']({}, ctx), undefined)
+})
+
+test('read_task: the reply goes to Venom, and its notice rides on the result', async () => {
+	const reply = JSON.stringify({ task: { id: 'a'.repeat(32), ref: 'web-3' }, active_work: [] })
+	const { handlers, ctx, calls } = setup({ PostToolUse: hook('PostToolUse', 'Another session of yours took API.') })
+	const result = await handlers['tool.result'](
+		{ thread: { id: 'T1' }, tool: 'venom.read_task', toolUseID: 'u', input: { task: 'web-3' }, status: 'done', output: reply },
+		ctx,
+	)
+	assert.deepEqual(result, { status: 'done', output: `${reply}\n\nAnother session of yours took API.` })
+	assert.deepEqual(calls, [{ event: 'PostToolUse', tool: 'read_task', session_id: 'T1', tool_response: reply }])
+})
+
+test('file edits: each changed file goes to Venom, and its warning rides on the result', async () => {
+	const { handlers, ctx, calls } = setup(
+		{ PostToolUse: hook('PostToolUse', 'In another session part.') },
+		{ files: (e: any) => (e.tool === 'edit_file' ? ['file:///repo/src/a%20b.ts', { uri: 'file:///repo/src/c.ts' }] : null) },
+	)
+	const result = await handlers['tool.result'](
+		{ thread: { id: 'T1' }, tool: 'edit_file', toolUseID: 'u', input: { path: '/repo/src/a b.ts' }, status: 'done', output: 'ok' },
+		ctx,
+	)
+	assert.deepEqual(result, { status: 'done', output: 'ok\n\nIn another session part.\n\nIn another session part.' })
+	assert.deepEqual(calls, [
+		{ event: 'PostToolUse', tool: 'edit_file', file: '/repo/src/a b.ts', session_id: 'T1' },
+		{ event: 'PostToolUse', tool: 'edit_file', file: '/repo/src/c.ts', session_id: 'T1' },
+	])
+})
+
+test('a helper that fails or a tool that edits nothing reports no files', async () => {
+	const { handlers, ctx, calls } = setup({}, { files: () => { throw new Error('no') } })
+	await handlers['tool.result']({ thread: { id: 'T1' }, tool: 'Read', toolUseID: 'u', input: {}, status: 'done', output: 'x' }, ctx)
+	assert.deepEqual(calls, [])
+	assert.deepEqual(pathsOf(Array.from({ length: 12 }, (_, i) => `/f${i}`)).length, 5)
+	assert.equal(replyText('x'.repeat(300_000)).length, 200_000)
+})
+
+test("another server's read_task never sends its reply", async () => {
+	const { handlers, ctx, calls } = setup({})
+	await handlers['tool.result'](
+		{ thread: { id: 'T1' }, tool: 'mcp__jira__read_task', toolUseID: 'u', input: {}, status: 'done', output: '{"task_id":"x"}' },
+		ctx,
+	)
+	assert.deepEqual(calls, [{ event: 'PostToolUse', tool: 'read_task', session_id: 'T1' }])
 })

@@ -48,3 +48,12 @@ Skipped: `SessionStart` (Junie ignores its `additionalContext`, so the session-s
 - Read against Junie's hooks and extensions docs and the docs bundled in Junie CLI 26.9.7 (3110.7).
 - Not run: Junie itself. Junie writes to the macOS keychain at startup, which an isolated HOME breaks, so no install, `/extensions` listing or live hook run was done. The extension manifest (`extension.json` plus `.claude-plugin/plugin.json`) and the `junie/.claude-plugin/marketplace.json` source `./` form follow the Junie and Claude formats but are untested in Junie.
 - The earlier hang in an isolated home: the TUI waits on first-run screens (anonymous-statistics question, then a login screen). It answers terminal queries fine with a PTY driver that replies to DA/DECRQM/OSC 11; `--share-anonymous-statistics=false` skips the first screen, but the login screen needs a sign-in or a custom model profile (`--model-location`).
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after `PostToolUse` on `read_task`, `create_task`, `save_artifact` and the log tools and on `Write`, `Edit`, `MultiEdit` and `apply_patch`. They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as `additionalContext`. Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

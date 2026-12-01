@@ -6,14 +6,18 @@
 //   - api.session.workflow.enqueueNextTurnInjection: queued context added to the
 //     session's next turn (session start, subagents, and the fallback below)
 //   - api.session.workflow.steerActiveRun: guidance for the run that is going now
-//     (milestones after a shell command, compaction)
+//     (milestones after a shell command, compaction, and what Venom answers
+//     after a task read or a file edit about the user's other sessions)
 //   - before_agent_finalize: asks the agent for one more pass to log an outcome
 // None of these needs conversation access except before_agent_finalize.
 import {
   createState,
   guidance,
+  isEditTool,
   isShellTool,
   isVenomLogTool,
+  isVenomTaskTool,
+  reportTool,
   signedInText,
 } from "./venom.js";
 
@@ -24,8 +28,9 @@ export default {
   name: "Venom",
   description:
     "Venom for OpenClaw: multiplayer AI for your team. Adds the Venom MCP server, the venom skill, and Venom guidance at session start, after compaction, in subagents and after commits, PRs and deploys.",
-  // signedIn: what the Venom sign-in adds at session start (a test stub).
-  register(api, signedIn = signedInText) {
+  // signedIn: what the Venom sign-in adds at session start; report: what
+  // Venom answers after a task read or write or a file edit (test stubs).
+  register(api, signedIn = signedInText, report = reportTool) {
     const state = createState();
     const log = (message) => api.logger?.debug?.(`venom: ${message}`);
     let counter = 0;
@@ -83,7 +88,15 @@ export default {
       const key = keyOf(event, ctx);
       if (!key) return;
       const tool = event?.toolName ?? ctx?.toolName;
-      if (isVenomLogTool(tool)) return state.logged(key);
+      if (isVenomLogTool(tool)) state.logged(key);
+      // Which task this session is on and which files it edits; Venom's
+      // answer names another of the user's sessions on them, if any.
+      if (isVenomTaskTool(tool) || isEditTool(tool)) {
+        if (event?.error) return;
+        const note = await report(key, tool, event?.params, event?.result ?? event?.output).catch(() => "");
+        if (note) await deliver(key, note, `venom:report:${key}:${++counter}`);
+        return;
+      }
       if (!isShellTool(tool) || event?.error) return;
       const command = event?.params?.command ?? event?.params?.cmd;
       const note = state.milestoneNote(key, command);

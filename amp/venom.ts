@@ -10,6 +10,9 @@
 // - Subagent threads: read Venom, report to the parent instead of writing.
 // - After a shell command that commits, pushes, opens or merges a PR,
 //   releases, deploys or publishes: a reminder to log the outcome.
+// - After a Venom task read or write, and after a file edit: tells Venom which
+//   task this thread is on and which files it changes, and passes on what
+//   Venom answers (another of your sessions on the task, or on the file).
 // - End of turn: if a milestone came after the last Venom log, ask once more
 //   (one follow-up turn, no more).
 //
@@ -22,7 +25,7 @@ const GUIDANCE_TOOLS = ['venom.get_guidance', 'mcp__venom__get_guidance']
 
 // Venom Full's version, set by scripts/sync-shared.mjs: the server tells an
 // agent on an old release to update.
-const VERSION = '0.18.0'
+const VERSION = '0.19.0'
 
 type Input = Record<string, string>
 
@@ -83,6 +86,33 @@ function appendTo(output: unknown, note: string): unknown | undefined {
 }
 
 const LOG_TOOLS = new Set(['append_task_log', 'append_project_log', 'edit_log_entry'])
+// Venom tools whose reply tells the server which task this thread read or
+// wrote, so the user's other sessions on the task see each other.
+const TASK_TOOLS = new Set([...LOG_TOOLS, 'read_task', 'create_task', 'save_artifact'])
+const MAX_REPLY = 200_000
+const MAX_FILES = 5
+
+/** The tool's reply as text, for the server to read the task and entry from. */
+export function replyText(output: unknown): string {
+	const text = typeof output === 'string' ? output : JSON.stringify(output ?? '')
+	return (text ?? '').slice(0, MAX_REPLY)
+}
+
+/** Local paths from the file URIs Amp's helper reports. */
+export function pathsOf(files: unknown): string[] {
+	if (!Array.isArray(files)) return []
+	const paths = files.flatMap((file) => {
+		const value = String((file as { uri?: unknown })?.uri ?? file ?? '')
+		if (!value) return []
+		if (!value.startsWith('file:')) return [value]
+		try {
+			return [decodeURIComponent(new URL(value).pathname)]
+		} catch {
+			return []
+		}
+	})
+	return [...new Set(paths)].slice(0, MAX_FILES)
+}
 
 export default function venom(amp: PluginAPI) {
 	const subagent = new Map<string, boolean>()
@@ -132,28 +162,49 @@ export default function venom(amp: PluginAPI) {
 		const thread = event.thread?.id
 		if (!thread) return
 		const tool = bareTool(event.tool)
-		if (LOG_TOOLS.has(tool)) {
-			// Lets the end-of-turn check see that the milestone was logged.
-			await guidance(ctx.tools, { event: 'PostToolUse', tool, session_id: thread })
-			return
+		// Notes for the agent that ride on this tool's result.
+		const deliver = (note: string) => {
+			if (!note) return
+			const output = appendTo(event.output, note)
+			if (output === undefined) {
+				pending.set(thread, [pending.get(thread), note].filter(Boolean).join('\n\n'))
+				return
+			}
+			return { status: 'done' as const, output }
 		}
-		const shell = amp.helpers.shellCommandFromToolCall(event as ToolResult)
-		if (!shell?.command) return
-		const note = contextOf(
-			await guidance(ctx.tools, {
-				event: 'PostToolUse',
-				tool: 'Bash',
-				command: shell.command,
-				session_id: thread,
-			}),
+		if (TASK_TOOLS.has(tool)) {
+			// A log lets the end-of-turn check see that the milestone was logged;
+			// the reply tells Venom which task this thread is on, and the answer
+			// may name another session of the user's working on it.
+			// Another server's tool of the same name: its reply stays out of Venom.
+			const input: Input = { event: 'PostToolUse', tool, session_id: thread }
+			if (/venom/i.test(event.tool)) input.tool_response = replyText(event.output)
+			return deliver(contextOf(await guidance(ctx.tools, input)))
+		}
+		// File edits: each changed file, so Venom can warn when it lies in a part
+		// of a task another session of the user's has taken.
+		// (A shell command that edits in place counts too, and is still checked
+		// for milestones below.)
+		const files = pathsOf(await (async () => amp.helpers.filesModifiedByToolCall?.(event as ToolResult))().catch(() => null))
+		const notes = await Promise.all(
+			files.map(async (file) =>
+				contextOf(await guidance(ctx.tools, { event: 'PostToolUse', tool, file, session_id: thread })),
+			),
 		)
-		if (!note) return
-		const output = appendTo(event.output, note)
-		if (output === undefined) {
-			pending.set(thread, note)
-			return
+		const shell = amp.helpers.shellCommandFromToolCall(event as ToolResult)
+		if (shell?.command) {
+			notes.push(
+				contextOf(
+					await guidance(ctx.tools, {
+						event: 'PostToolUse',
+						tool: 'Bash',
+						command: shell.command,
+						session_id: thread,
+					}),
+				),
+			)
 		}
-		return { status: 'done', output }
+		return deliver(notes.filter(Boolean).join('\n\n'))
 	})
 
 	amp.on('agent.end', async (event, ctx) => {

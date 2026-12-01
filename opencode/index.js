@@ -48,6 +48,58 @@ export function signedInText(session) {
 // Where the signed-in text comes from; tests replace `fetch`.
 export const signedIn = { fetch: signedInText };
 
+/** After a Venom task read or write, or a file edit: the shared script
+ * (`venom-hook.sh post-tool`) tells Venom which task this session is on and
+ * which files it changes, and returns what Venom answers (another of the
+ * user's sessions on the task or the file), or "". Signed in only; the
+ * script caps each call at about 3 seconds. */
+export function reportTool(session, tool, input, output) {
+  return new Promise((done) => {
+    try {
+      const child = execFile(
+        "sh",
+        [CORE, "post-tool"],
+        {
+          timeout: 5000,
+          maxBuffer: 1024 * 1024,
+          env: { ...process.env, VENOM_HOOK_FORMAT: "text", VENOM_HOOK_SESSION: String(session || ""), VENOM_HOOK_AGENT: "opencode", VENOM_HOOK_TOOL: String(tool || "") },
+        },
+        (error, stdout) => done(error ? "" : String(stdout).trim()),
+      );
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(JSON.stringify({ tool_name: tool, tool_input: input ?? {}, tool_response: output ?? "" }));
+    } catch {
+      done("");
+    }
+  });
+}
+
+// Where the reports go; tests replace `send`.
+export const reports = { send: reportTool };
+
+// Venom tools whose reply names the task, and OpenCode's file-editing tools.
+const TASK_TOOLS = /append_task_log|append_project_log|edit_log_entry|read_task|create_task|save_artifact/;
+const EDIT_TOOLS = new Set(["edit", "write", "multiedit", "patch", "apply_patch"]);
+export const reportsTool = (name) => TASK_TOOLS.test(String(name ?? "")) || EDIT_TOOLS.has(String(name ?? ""));
+
+/** A tool result's text, whatever its shape. */
+function resultText(result) {
+  if (typeof result === "string") return result;
+  if (Array.isArray(result?.content)) return result.content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("");
+  if (typeof result?.content === "string") return result.content;
+  if (typeof result?.output === "string") return result.output;
+  return "";
+}
+
+/** The result with a note after it, or null when its shape has no text to extend. */
+function withNote(result, note) {
+  const value = result ?? {};
+  if (Array.isArray(value.content)) return { ...value, content: [...value.content, { type: "text", text: note }] };
+  if (typeof value.content === "string") return { ...value, content: `${value.content}\n\n${note}` };
+  if (typeof value.output === "string") return { ...value, output: `${value.output}\n\n${note}` };
+  return null;
+}
+
 /** One fetch per session, kept for the session's later model calls. */
 function signedInCache() {
   const texts = new Map();
@@ -154,23 +206,24 @@ async function setup(ctx) {
 
   await ctx.tool.hook("execute.after", (event) => {
     if (event.status !== "completed") return;
-    if (isLogTool(event.tool)) {
-      state.clearPending(event.sessionID);
-      return;
+    if (isLogTool(event.tool)) state.clearPending(event.sessionID);
+    if (reportsTool(event.tool)) {
+      // Only these calls wait for Venom; shell results stay synchronous.
+      return reports
+        .send(event.sessionID, event.tool, event.input, resultText(event.result))
+        .catch(() => "")
+        .then((note) => {
+          const result = note && withNote(event.result, note);
+          if (result) event.result = result;
+        });
     }
     if (!isShellTool(event.tool)) return;
     state.notePending(event.sessionID, event.input?.command);
     const note = state.milestoneNote(event.sessionID, event.input?.command);
     if (!note) return;
-    const result = event.result ?? {};
-    if (Array.isArray(result.content)) {
-      event.result = { ...result, content: [...result.content, { type: "text", text: note }] };
-    } else if (typeof result.content === "string") {
-      event.result = { ...result, content: `${result.content}\n\n${note}` };
-    } else if (typeof result.output === "string") {
-      event.result = { ...result, output: `${result.output}\n\n${note}` };
-    }
     // Any other result shape stays as it is, so the shell output is never hidden.
+    const result = withNote(event.result, note);
+    if (result) event.result = result;
   });
 
   // Idle sessions: ask the stop question. Needs the event stream (2.x).
@@ -242,8 +295,10 @@ async function server({ client }) {
       if (subagent) output.system.push(SUBAGENT);
     },
     "tool.execute.after": async (input, output) => {
-      if (isLogTool(input.tool)) {
-        state.clearPending(input.sessionID);
+      if (isLogTool(input.tool)) state.clearPending(input.sessionID);
+      if (reportsTool(input.tool)) {
+        const note = await reports.send(input.sessionID, input.tool, input.args, output?.output ?? "").catch(() => "");
+        if (note) output.output = `${output.output ?? ""}\n\n${note}`;
         return;
       }
       if (!isShellTool(input.tool)) return;

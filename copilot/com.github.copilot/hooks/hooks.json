@@ -18,7 +18,7 @@
     "PostToolUse": [
       {
         "type": "command",
-        "matcher": "Bash|.*append_task_log|.*append_project_log|.*edit_log_entry",
+        "matcher": "Bash|edit|create|apply_patch|str_replace_editor|create_file|replace_string_in_file|multi_replace_string_in_file|insert_edit_into_file|.*append_task_log|.*append_project_log|.*edit_log_entry|.*read_task|.*create_task|.*save_artifact",
         "bash": "sh \"${PLUGIN_ROOT}/hooks/venom-copilot.sh\" post-tool",
         "timeoutSec": 10
       }

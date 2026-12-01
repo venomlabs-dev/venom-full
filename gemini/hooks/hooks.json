@@ -16,14 +16,14 @@
     ],
     "AfterTool": [
       {
-        "matcher": "run_shell_command|.*append_task_log|.*append_project_log|.*edit_log_entry",
+        "matcher": "^(run_shell_command|write_file|replace)$|.*append_task_log|.*append_project_log|.*edit_log_entry|.*read_task|.*create_task|.*save_artifact",
         "hooks": [
           {
             "name": "venom-after-tool",
             "type": "command",
             "command": "sh \"${extensionPath}${/}hooks${/}gemini-hook.sh\" post-tool",
             "timeout": 10000,
-            "description": "Venom: remind to log after commits, pushes, PRs, merges, releases, deploys and publishes"
+            "description": "Venom: remind to log after commits, pushes, PRs, merges, releases, deploys and publishes; tell Venom which task this session reads and which files it edits"
           }
         ]
       }

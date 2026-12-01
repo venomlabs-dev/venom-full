@@ -69,3 +69,12 @@ Crush then uses its built-in authorization-code flow with dynamic client registr
 ## Verified
 
 Crush 0.101.0 (npm `@charmland/crush`, macOS arm64, isolated HOME, no sign-in, no telemetry): with the lines above in a project `.crushrc` and a local mock OpenAI-compatible model that asks for `git commit`, Crush logged `Hook completed` for PreToolUse/PostToolUse, and the model's next request carried the session-start text and then the commit milestone inside the bash tool result. `node --test crush/test/crush.test.mjs` passes (payload shapes from Crush's docs/hooks/README.md plus a captured real payload). Not verified: PostCompact marker and Venom log-tool matcher inside a live Crush (no compaction or Venom tool in the mock), exact MCP tool name pattern `mcp_<server>_<tool>` (from the docs' `^mcp_` matcher), the TUI sign-in prompt.
+
+## Several sessions on one task
+
+Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after `PostToolUse` on `read_task`, `create_task`, `save_artifact` and the log tools and on `edit`, `multiedit` and `write` (run `install.sh --apply` again for the new matcher). They tell
+Venom which task this session reads or writes (the tool's reply) and which files it edits
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
+What Venom answers (another of your sessions has taken part of the task, or the file is in
+that part) comes back as `context`. Each report waits 3 seconds at most; signed out, nothing
+is sent. Checked with unit tests against a stand-in server, not yet in the app itself.
