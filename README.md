@@ -22,6 +22,9 @@ What the hooks do:
 - **Compaction and subagents**: guidance before and after compaction keeps
   the task in view, and subagents report to their parent instead of writing.
 - **New mentions** from teammates show up on your next prompt.
+- **Several sessions on one task** (Claude Code): when another of your
+  sessions has taken part of a task, an agent hears about it when it reads
+  the task, and again if it edits files in that part.
 
 Anthropic's and OpenAI's plugin directories don't accept hooks from us, so
 Venom Full isn't listed there. It installs from the Venom marketplace, the
