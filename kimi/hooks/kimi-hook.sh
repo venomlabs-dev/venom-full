@@ -59,10 +59,15 @@ case $event in
         rm -f "$queue"
         enqueue "$text"
         ;;
-      Bash | WriteFile | StrReplaceFile | *read_task* | *create_task* | *save_artifact*)
-        # Milestones; and after a task read or a file edit, what Venom
-        # answers (another session of the user's on the task or the file).
-        enqueue "$(core_text post-tool "$tool")"
+      Bash)
+        enqueue "$(core_text post-tool Bash)"
+        ;;
+      WriteFile | StrReplaceFile | *read_task* | *create_task* | *save_artifact*)
+        # After a task read or a file edit, what Venom answers (another
+        # session of the user's on the task or the file) waits for the next
+        # prompt anyway: the report runs in the background, so the tool
+        # doesn't wait for it.
+        ( enqueue "$(core_text post-tool "$tool")" ) </dev/null >/dev/null 2>&1 &
         ;;
     esac
     ;;

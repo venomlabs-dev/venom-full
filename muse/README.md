@@ -68,7 +68,7 @@ it reads the macOS keychain at startup, so `muse plugins validate`, `install`,
 
 Signed in (`sh hooks/venom-hook.sh login`), the hooks also run after every `PostToolUse`; the core acts on `read_task`, `create_task`, `save_artifact` and the log tools and on Claude-style edit tools (`Write`, `Edit`, `MultiEdit`) and other common edit tool names. They tell
 Venom which task this session reads or writes (the tool's reply) and which files it edits
-(their paths, 10 at most per call), so your other sessions on the task see each other.
+(their paths, 5 at most per edit), so your other sessions on the task see each other.
 What Venom answers (another of your sessions has taken part of the task, or the file is in
 that part) comes back as `additionalContext`. Each report waits 3 seconds at most; signed out, nothing
 is sent. Checked with unit tests against a stand-in server, not yet in the app itself.

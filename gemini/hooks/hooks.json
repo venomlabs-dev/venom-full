@@ -16,7 +16,7 @@
     ],
     "AfterTool": [
       {
-        "matcher": "run_shell_command|write_file|replace|.*append_task_log|.*append_project_log|.*edit_log_entry|.*read_task|.*create_task|.*save_artifact",
+        "matcher": "^(run_shell_command|write_file|replace)$|.*append_task_log|.*append_project_log|.*edit_log_entry|.*read_task|.*create_task|.*save_artifact",
         "hooks": [
           {
             "name": "venom-after-tool",

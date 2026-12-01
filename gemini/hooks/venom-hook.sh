@@ -17,7 +17,8 @@
 # what it answers (another session of the user's on the task, or an edit
 # inside its part). Wrappers can pass what they parsed themselves in
 # VENOM_HOOK_SESSION, VENOM_HOOK_COMMAND and VENOM_HOOK_TOOL, and
-# VENOM_HOOK_EDIT=1 for a hook the host runs only after its file edits;
+# VENOM_HOOK_EDIT=1 for a hook the host runs only after its file edits, and
+# VENOM_HOOK_BACKGROUND=1 where the host can't show the answer anyway;
 # otherwise the script reads the usual keys from the JSON.
 #
 # Signed in (login, once per machine), session start also brings the person's
@@ -302,18 +303,43 @@ can_report() {
   signed_in && command -v curl >/dev/null 2>&1 && ! recent "$dir/offline" 5
 }
 
-# The payload key that holds the tool's result. The agent's own input comes
-# before it; only what follows it counts as the result.
-result_key() {
-  case $input in
-    *'"tool_output"'*) printf tool_output ;;
-    *'"tool_response"'*) printf tool_response ;;
-    *'"toolResult"'*) printf toolResult ;;
-    *'"result_json"'*) printf result_json ;;
-    *'"result"'*) printf result ;;
-    *'"tool_result"'*) printf tool_result ;;
-    *) return 1 ;;
-  esac
+# The tool's result in the payload, or the payload before it. One linear
+# pass in awk (cutting a large string with ${x#*key} in some shells takes
+# seconds). The first known result key holds the result; the agent's own
+# input comes before it. "result" prints just that value: a string to its
+# closing quote, an object or list to its closing bracket (the host's own
+# keys after it never go), 200 KB at most. "before" prints what precedes
+# the key, or the whole payload when there is none. Status 1: no result key.
+payload_part() {
+  printf '%s' "$input" | tr '\n\r' '  ' | LC_ALL=C awk -v mode="$1" '
+    { s = s $0 }
+    END {
+      n = split("tool_output tool_response toolResult result_json result tool_result", keys, " ")
+      p = 0
+      for (i = 1; i <= n && !p; i++) { k = keys[i]; p = index(s, "\"" k "\"") }
+      if (mode == "before") { printf "%s", (p ? substr(s, 1, p - 1) : s); exit (p ? 0 : 1) }
+      if (!p) exit 1
+      r = substr(s, p + length(k) + 2, 200100)
+      c = index(r, ":"); if (!c) exit 1
+      r = substr(r, c + 1)
+      sub(/^[ \t]+/, "", r)
+      L = split(r, ch, "")
+      first = ch[1]; i = 1
+      if (first == "\"") {
+        for (i = 2; i <= L; i++) { if (ch[i] == "\\") i++; else if (ch[i] == "\"") break }
+      } else if (first == "{" || first == "[") {
+        depth = 0; instr = 0
+        for (i = 1; i <= L; i++) {
+          if (instr) { if (ch[i] == "\\") i++; else if (ch[i] == "\"") instr = 0; continue }
+          if (ch[i] == "\"") instr = 1
+          else if (ch[i] == "{" || ch[i] == "[") depth++
+          else if (ch[i] == "}" || ch[i] == "]") { if (--depth == 0) break }
+        }
+      } else {
+        for (i = 1; i <= L; i++) if (ch[i] == "," || ch[i] == "}" || ch[i] == "]") { i--; break }
+      }
+      printf "%s", substr(r, 1, (i > L ? L : i) > 200000 ? 200000 : (i > L ? L : i))
+    }'
 }
 
 # The first 32-hex ID after "<key>": in the text, also inside JSON that a
@@ -344,23 +370,11 @@ post_report() {
 # reply that holds a Venom ID (32 hex) is sent, so another server's tool of
 # the same name reports nothing.
 report_venom() {
+  [ -n "$named" ] || return 0
   can_report || return 0
   venom_tool "$tool" || return 0
-  rk=$(result_key) || return 0
-  out=${input#*"\"$rk\""}
-  out=${out#*:}
-  out=$(printf '%s' "$out" | sed '1s/^[[:space:]]*//')
-  # Only the result: a string value ends at its closing quote; after an
-  # object, the host's own keys (the agent's input, the working folder) are
-  # cut off.
-  case $out in
-    '"'*) out=$(printf '%s' "$out" | head -n 1 | LC_ALL=C sed -E 's/^("([^"\\]|\\.)*").*$/\1/') ;;
-    *)
-      for k in tool_input toolArgs toolInput tool_use_id parameters arguments cwd transcript_path hook_event_name session_id; do
-        out=${out%%"\"$k\""*}
-      done
-      ;;
-  esac
+  out=$(payload_part result) || return 0
+  [ -n "$out" ] || return 0
   entry=$(hex_after entry_id "$out")
   task=$(printf '%s' "$out" | grep -o -E '[\\]*"task[\\]*"[[:space:]]*:[[:space:]]*\{[[:space:]]*[\\]*"id[\\]*"[[:space:]]*:[[:space:]]*[\\]*"[0-9a-f]{32}' | head -n 1 | grep -o -E '[0-9a-f]{32}$')
   [ -n "$task" ] || task=$(hex_after task_id "$out")
@@ -368,15 +382,22 @@ report_venom() {
   # The written entry, after an append only (an edit names an older entry).
   [ -n "${appended:-}" ] || entry=""
   session_key
+  sweep
   # The reply as the host gave it, 200 KB at most, from a file: never on a
   # command line, whatever its size.
   body="$dir/$session.reply.$$"
-  (umask 077 && printf '%s' "$out" | head -c 200000 | utf8 > "$body") 2>/dev/null
+  trap 'rm -f "$body"' EXIT HUP INT TERM
+  (umask 077 && printf '%s' "$out" | utf8 > "$body") 2>/dev/null
   if [ -s "$body" ]; then
     post_report --data-urlencode "tool=$tool" --data-urlencode "tool_response@$body" \
       ${entry:+--data-urlencode "entry_id=$entry"} ${task:+--data-urlencode "task_id=$task"}
   fi
   rm -f "$body"
+}
+
+# Reply files and answer folders a killed hook left behind, after an hour.
+sweep() {
+  find "$dir" -mindepth 1 -maxdepth 1 \( -name '*.reply.*' -o -name '*.edit.*' \) -mmin +60 -exec rm -rf {} + 2>/dev/null
 }
 
 # A Venom tool by its full name: what the host adds around the tool's own
@@ -392,7 +413,9 @@ venom_tool() {
 # edit tools can say so with VENOM_HOOK_EDIT=1 instead.
 edit_tool() {
   [ "${VENOM_HOOK_EDIT:-}" = 1 ] && return 0
-  case ${1##*.} in
+  # The host's own names only: another server's x.edit is not a file edit
+  # (Vibe namespaces its built-in tools as file_system.<name>).
+  case ${1#file_system.} in
     Write | Edit | MultiEdit | Create | ApplyPatch | StrReplace | apply_patch | write | edit | multiedit | create | \
       patch | write_file | replace | edit_file | create_file | WriteFile | StrReplaceFile | str-replace-editor | \
       save-file | write_to_file | replace_in_file | replace_file_content | multi_replace_file_content | \
@@ -403,7 +426,7 @@ edit_tool() {
   return 1
 }
 
-# The paths a file edit changed, one per line, 10 at most: from its input
+# The paths a file edit changed, one per line, 5 at most: from its input
 # (before the result), by key, or from a patch tool's "*** Update File:"
 # lines. Keys at the payload's own level first; only when there are none,
 # keys one level of escaping down (arguments the host passes as a JSON
@@ -411,8 +434,7 @@ edit_tool() {
 # doesn't count.
 PATH_KEYS='(file_path|filePath|path|Path|target_file|TargetFile|targetFile|absolute_path|AbsolutePath|notebook_path)'
 edit_paths() {
-  part=$input
-  rk=$(result_key) && part=${input%%"\"$rk\""*}
+  part=$(payload_part before)
   found=""
   # A patch names its files in its own lines; text it adds may hold "path".
   case $tool in
@@ -424,7 +446,7 @@ edit_paths() {
   [ -n "$found" ] || found=$(printf '%s' "$part" | grep -o -E "(^|[^\\])\\\\\"$PATH_KEYS\\\\\"[[:space:]]*:[[:space:]]*\\\\\"[^\"\\]+\\\\\"" |
     sed -E 's/^[^\\]*\\"[A-Za-z_]+\\"[[:space:]]*:[[:space:]]*\\"//; s/\\"$//')
   printf '%s\n' "$found" | sed -E 's/[[:space:]]+$//' |
-    LC_ALL=C awk 'length($0) > 0 && length($0) <= 4096 && !seen[$0]++' | head -n 10
+    LC_ALL=C awk 'length($0) > 0 && length($0) <= 4096 && !seen[$0]++' | head -n 5
 }
 
 # After a file edit: each changed path goes to the server (one call each, at
@@ -436,8 +458,10 @@ report_edit() {
   paths=$(edit_paths)
   [ -n "$paths" ] || return 0
   session_key
+  sweep
   answers="$dir/$session.edit.$$"
   (umask 077 && mkdir "$answers") 2>/dev/null || return 0
+  trap 'rm -rf "$answers"' EXIT HUP INT TERM
   n=0
   printf '%s\n' "$paths" > "$answers/paths"
   while IFS= read -r path; do
@@ -478,6 +502,7 @@ server_text() {
   case $(printf '%s\n' "$reply" | tail -n 1) in
     "200 text/plain"*) printf '%s\n' "$reply" | LC_ALL=C sed '$d' | head -c 16000 | utf8 ;;
     401*) rm -f "$token_file"; return 1 ;;
+    429*) return 2 ;;
     *) touch "$dir/offline"; return 2 ;;
   esac
 }
@@ -521,22 +546,32 @@ fi
 tool=${VENOM_HOOK_TOOL:-$(json_value 'tool_name|toolName')}
 named=$tool
 [ -n "$tool" ] || tool=$input
+# A report, or nothing for a payload over 1 MB. Hosts that can't show the
+# answer (VENOM_HOOK_BACKGROUND=1) don't wait for it.
+report() {
+  [ "${#input}" -le 1000000 ] || exit 0
+  if [ "${VENOM_HOOK_BACKGROUND:-}" = 1 ]; then
+    ("$1" </dev/null >/dev/null 2>&1 &)
+    exit 0
+  fi
+  say "$("$1")"
+}
 case $tool in
   *append_task_log* | *append_project_log* | *edit_log_entry*)
     rm -f "$pending"
     case $tool in *edit_log_entry*) ;; *) appended=1 ;; esac
     tool=$(printf '%s' "$named" | cut -c1-128)
-    say "$(report_venom)"
+    report report_venom
     ;;
 esac
 # Venom reads and new tasks or artifacts: which task this session is on. Only
 # a named tool counts here, not text elsewhere in the payload.
 case $named in
-  *read_task* | *create_task* | *save_artifact*) tool=$(printf '%s' "$named" | cut -c1-128); say "$(report_venom)" ;;
+  *read_task* | *create_task* | *save_artifact*) tool=$(printf '%s' "$named" | cut -c1-128); report report_venom ;;
 esac
 if [ "${VENOM_HOOK_EDIT:-}" = 1 ] || { [ -n "$named" ] && edit_tool "$named"; }; then
   tool=$(printf '%s' "$named" | cut -c1-128)
-  say "$(report_edit)"
+  report report_edit
 fi
 
 command=${VENOM_HOOK_COMMAND:-$(json_value 'command|cmd')}

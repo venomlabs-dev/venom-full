@@ -90,7 +90,7 @@ const LOG_TOOLS = new Set(['append_task_log', 'append_project_log', 'edit_log_en
 // wrote, so the user's other sessions on the task see each other.
 const TASK_TOOLS = new Set([...LOG_TOOLS, 'read_task', 'create_task', 'save_artifact'])
 const MAX_REPLY = 200_000
-const MAX_FILES = 10
+const MAX_FILES = 5
 
 /** The tool's reply as text, for the server to read the task and entry from. */
 export function replyText(output: unknown): string {

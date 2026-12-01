@@ -97,6 +97,8 @@ const APPS = {
     run: ["openhands/hooks/venom-openhands.sh", "post-tool"],
     read: { event_type: "PostToolUse", session_id: "o1", tool_name: "read_task", tool_input: {}, tool_response: { content: reply } },
     edit: { event_type: "PostToolUse", session_id: "o1", tool_name: "file_editor", tool_input: { command: "create", path: "/repo/src/api.ts", file_text: content }, tool_response: { content: "ok" } },
+    // OpenHands never shows PostToolUse output: the reports run in the background.
+    background: true,
     text: (out) => JSON.parse(out).additionalContext,
   },
   auggie: {
@@ -156,12 +158,27 @@ async function withVenom(fn) {
   }
 }
 
+const until = async (check) => {
+  for (let i = 0; i < 60 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
+};
+
 for (const [app, spec] of Object.entries(APPS)) {
   test(`${app}: a task read and a file edit reach Venom, and its answers reach the agent`, () =>
     withVenom(async ({ requests, env }) => {
       const args = [join(root, spec.run[0]), ...spec.run.slice(1)];
       const read = await sh(args, spec.read, { ...env, ...spec.env });
       assert.equal(read.code, 0);
+      if (spec.background) {
+        assert.equal(read.out, "");
+        await until(() => requests.length >= 1);
+        assert.equal(requests[0].agent, app);
+        assert.equal(requests[0].task_id, TASK);
+        const edit = await sh(args, spec.edit, env);
+        assert.equal(edit.out, "");
+        await until(() => requests.length >= 2);
+        assert.equal(requests[1].file, "/repo/src/api.ts");
+        return;
+      }
       assert.ok(spec.text(read.out).includes(NOTICE), read.out);
       assert.equal(requests.length, 1, "one report for the read");
       assert.equal(requests[0].agent, app);
@@ -189,7 +206,10 @@ test("kimi: the answers wait for the next prompt", () =>
     const hook = join(root, "kimi/hooks/kimi-hook.sh");
     await sh([hook, "PostToolUse"], { session_id: "k2", tool_name: "mcp__venom__read_task", tool_input: {}, tool_output: reply }, env);
     await sh([hook, "PostToolUse"], { session_id: "k2", tool_name: "StrReplaceFile", tool_input: { file_path: "/repo/src/api.ts" }, tool_output: "ok" }, env);
-    assert.deepEqual(requests.map((f) => [f.agent, f.task_id ?? f.file]), [["kimi", TASK], ["kimi", "/repo/src/api.ts"]]);
+    // In the background: the tool doesn't wait; the answers queue for the next prompt.
+    await until(() => requests.length >= 2);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(requests.map((f) => [f.agent, f.task_id ?? f.file]).sort(), [["kimi", "/repo/src/api.ts"], ["kimi", TASK]]);
     const prompt = await sh([hook, "UserPromptSubmit"], { session_id: "k2" }, env);
     assert.ok(prompt.out.includes(NOTICE) && prompt.out.includes(WARNING), prompt.out);
   }));

@@ -18,7 +18,9 @@ event=${1:-}
 dir=$(dirname "$0")
 input=$(cat 2>/dev/null) || input=""
 
-text=$(printf '%s' "$input" | sh "$dir/venom-hook.sh" "$event" 2>/dev/null) || exit 0
+# OpenHands doesn't show PostToolUse output to the model, so the reports
+# after Venom tools and file edits run in the background.
+text=$(printf '%s' "$input" | VENOM_HOOK_BACKGROUND=1 sh "$dir/venom-hook.sh" "$event" 2>/dev/null) || exit 0
 [ -n "$text" ] || exit 0
 
 case $event in

@@ -195,7 +195,7 @@ test('a helper that fails or a tool that edits nothing reports no files', async 
 	const { handlers, ctx, calls } = setup({}, { files: () => { throw new Error('no') } })
 	await handlers['tool.result']({ thread: { id: 'T1' }, tool: 'Read', toolUseID: 'u', input: {}, status: 'done', output: 'x' }, ctx)
 	assert.deepEqual(calls, [])
-	assert.deepEqual(pathsOf(Array.from({ length: 12 }, (_, i) => `/f${i}`)).length, 10)
+	assert.deepEqual(pathsOf(Array.from({ length: 12 }, (_, i) => `/f${i}`)).length, 5)
 	assert.equal(replyText('x'.repeat(300_000)).length, 200_000)
 })
 

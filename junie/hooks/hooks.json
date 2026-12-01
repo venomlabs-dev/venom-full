@@ -9,7 +9,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|bash|Write|Edit|MultiEdit|apply_patch|.*append_task_log.*|.*append_project_log.*|.*edit_log_entry.*|.*read_task.*|.*create_task.*|.*save_artifact.*",
+        "matcher": "^(Bash|bash|Write|Edit|MultiEdit|apply_patch)$|.*append_task_log.*|.*append_project_log.*|.*edit_log_entry.*|.*read_task.*|.*create_task.*|.*save_artifact.*",
         "hooks": [
           { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/junie-hook.sh\" post-tool", "timeout": 10 }
         ]

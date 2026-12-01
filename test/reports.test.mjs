@@ -153,7 +153,7 @@ test("a reply cut inside a multibyte character is still sent, and leaves no file
 test("a patch's own file lines count, not paths in the text it adds; escaped paths are skipped, not cut", () =>
   signedIn(async ({ venom, env }) => {
     const patch = '*** Begin Patch\n*** Update File: src/a.json\n@@\n+{"path": "/etc/other", "file_path": "zzz"}\n*** End Patch';
-    await core({ session_id: "s9", tool_name: "apply_patch", tool_input: { patch: patch.replace(/\\n/g, "\n") } }, env);
+    await core({ session_id: "s9", tool_name: "apply_patch", tool_input: { patch } }, env);
     assert.deepEqual(venom.requests.map((q) => q.form.file), ["src/a.json"]);
     await core({ session_id: "s9", tool_name: "Write", tool_input: { file_path: "C:\\Users\\a\\x.ts" } }, env);
     await run("sh", [SCRIPT, "post-tool"], { input: '{"session_id":"s9","tool_name":"Write","tool_input":{"file_path":"/r/caf\\u00e9/x.ts"}}', env });
@@ -175,15 +175,14 @@ test("a file edit: each path goes to Venom, and its warning to the agent", () =>
     );
   }));
 
-test("apply_patch sends every changed path (10 at most), at the same time", () =>
+test("apply_patch sends every changed path (5 at most), at the same time", () =>
   signedIn(async ({ venom, env }) => {
-    const files = Array.from({ length: 12 }, (_, i) => `src/f${i}.ts`);
+    const files = Array.from({ length: 7 }, (_, i) => `src/f${i}.ts`);
     const patch = ["*** Begin Patch", ...files.map((f) => `*** Update File: ${f}\n@@\n-a\n+b`), "*** Move to: src/moved.ts", "*** End Patch"].join("\n");
     const r = await core({ session_id: "s4", tool_name: "apply_patch", tool_input: { patch } }, { ...env, VENOM_HOOK_FORMAT: "text" });
     const sent = venom.requests.map((q) => q.form.file).sort();
-    assert.equal(sent.length, 10);
-    assert.deepEqual(sent, files.slice(0, 10).sort());
-    assert.equal(r.out.split("\n\n").length, 10);
+    assert.deepEqual(sent, files.slice(0, 5).sort());
+    assert.equal(r.out.split("\n\n").length, 5);
   }));
 
 test("a file editor asked only to view, and other tools, report nothing", () =>
@@ -272,3 +271,74 @@ test("a 401 signs the machine out; a 429 or a page that isn't Venom's text adds 
     },
   );
 });
+
+test("an object result is sent to its closing brace: the host's keys after it never go", () =>
+  signedIn(async ({ venom, env }) => {
+    const result = { content: [{ type: "text", text: taskReply() }], note: "a } and a \\\" inside" };
+    await core({ session_id: "s10", tool_name: "mcp__venom__read_task", tool_input: {}, tool_response: result, extra_host_key: "HOSTSECRET" }, env);
+    assert.equal(venom.requests.length, 1);
+    assert.equal(venom.requests[0].form.tool_response, JSON.stringify(result));
+    assert.doesNotMatch(JSON.stringify(venom.requests[0].form), /HOSTSECRET/);
+  }));
+
+test("with no tool name, a payload that only mentions a log tool sends nothing", () =>
+  signedIn(async ({ venom, env }) => {
+    const r = await core({ session_id: "s", tool_input: { command: "grep -r append_task_log ." }, tool_output: JSON.stringify({ entry_id: ENTRY, task_id: TASK }) }, env);
+    assert.equal(r.out, "");
+    assert.equal(venom.requests.length, 0);
+  }));
+
+test("another server's x.edit is not a file edit; Vibe's file_system.write_file is", () =>
+  signedIn(async ({ venom, env }) => {
+    await core({ session_id: "s", tool_name: "notion.edit", tool_input: { path: "/repo/a.ts" } }, env);
+    await core({ session_id: "s", tool_name: "mcp__docs__write_file", tool_input: { path: "/repo/b.ts" } }, env);
+    await core({ session_id: "s", tool_name: "file_system.write_file", tool_input: { path: "/repo/c.ts" } }, env);
+    assert.deepEqual(venom.requests.map((q) => q.form.file), ["/repo/c.ts"]);
+  }));
+
+test("hosts that can't show the answer don't wait for it", () =>
+  signedIn(
+    async ({ venom, env }) => {
+      const r = await core({ session_id: "s11", tool_name: "Write", tool_input: { file_path: "/repo/a.ts" } }, { ...env, VENOM_HOOK_BACKGROUND: "1" });
+      assert.equal(r.code, 0);
+      assert.equal(r.out, "");
+      assert.ok(r.ms < 1000, `${r.ms} ms`);
+      for (let i = 0; i < 40 && !venom.requests.length; i++) await new Promise((t) => setTimeout(t, 50));
+      assert.equal(venom.requests[0]?.form.file, "/repo/a.ts");
+    },
+    (req, res) => setTimeout(() => { res.writeHead(200, { "Content-Type": "text/plain" }); res.end("late"); }, 1500),
+  ));
+
+test("a 429 at session start doesn't skip the server for the next minutes", () =>
+  signedIn(
+    async ({ tmp, env }) => {
+      await run("sh", [SCRIPT, "session-start"], { input: '{"session_id":"s12"}', env });
+      assert.equal(existsSync(join(tmp, `venom-hooks-${process.getuid()}`, "offline")), false);
+    },
+    (req, res) => { res.writeHead(429, { "Content-Type": "text/plain" }); res.end(""); },
+  ));
+
+// Cutting a large payload must stay linear in every shell (bash 3.2, the
+// macOS /bin/sh, took seconds for ${x#*key} on 100 KB).
+const shells = ["sh", "bash", "dash"].filter((cmd) => spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0);
+for (const shell of shells) {
+  test(`${shell}: a 200 KB reply and a 300 KB Write each take under a second`, () =>
+    signedIn(async ({ venom, env }) => {
+      const read = { session_id: "s13", tool_name: "mcp__venom__read_task", tool_input: {}, tool_response: { content: [{ type: "text", text: taskReply({ entries: [{ body: "x".repeat(200_000) }] }) }] }, cwd: "/r" };
+      const write = { session_id: "s13", tool_name: "Write", tool_input: { file_path: "/repo/big.ts", content: "y".repeat(300_000) }, tool_response: "ok" };
+      for (const payload of [read, write]) {
+        const r = await run(shell, [SCRIPT, "post-tool"], { input: JSON.stringify(payload), env });
+        assert.equal(r.code, 0);
+        assert.ok(r.ms < 1000, `${shell} ${payload.tool_name}: ${r.ms} ms`);
+      }
+      assert.equal(venom.requests[0].form.task_id, TASK);
+      assert.equal(venom.requests[1].form.file, "/repo/big.ts");
+    }));
+}
+
+test("a payload over 1 MB reports nothing", () =>
+  signedIn(async ({ venom, env }) => {
+    const r = await core({ session_id: "s14", tool_name: "Write", tool_input: { file_path: "/repo/a.ts", content: "z".repeat(1_100_000) } }, env);
+    assert.equal(r.code, 0);
+    assert.equal(venom.requests.length, 0);
+  }));

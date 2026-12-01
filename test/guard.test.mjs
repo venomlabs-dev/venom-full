@@ -127,6 +127,12 @@ test("every app's hook matchers cover Venom task reads and writes and its file e
     const fires = (tool) => patterns.some((p) => p.test(tool));
     for (const tool of venomTools) assert.ok(fires(prefix + tool), `${file}: ${prefix + tool}`);
     for (const tool of edits) assert.ok(fires(tool), `${file}: ${tool}`);
+    // Other tools whose names merely contain an edit tool's don't spawn the
+    // hook (Kiro's "write" is a category of its own tools, not a pattern).
+    if (file.startsWith("kiro/")) continue;
+    for (const tool of ["TodoWrite", "notebook_edit_cell", "replace_all_text", "overwrite"]) {
+      assert.ok(!fires(tool), `${file}: ${tool}`);
+    }
   }
   const vibe = readFileSync(join(root, "vibe/ai.mistral.vibe/hooks.toml"), "utf8").match(/match = "re:(\(\.\*\[\._\]\)\?\([^"]*bash[^"]*\))"/)[1];
   for (const tool of [...venomTools.map((t) => `mcp_venom.${t}`), "write_file", "search_replace"]) {
