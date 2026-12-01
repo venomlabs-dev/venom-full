@@ -37,9 +37,10 @@ CORE_PATH = Path(__file__).resolve().parent / "hooks" / "venom-hook.sh"
 
 
 def signed_in_text(session_id: str) -> str:
-    """What Venom's sign-in adds at session start (venom-hook.sh session-extra):
-    the person's projects and unread mentions, or how to sign in. "" on any
-    failure; the script caps its own wait at about 3 seconds."""
+    """The session-start text from the shared script (venom-hook.sh
+    session-start): the Venom server's text when signed in (projects, mentions,
+    where to find the task), otherwise the fixed text and, once a day, how to
+    sign in. "" on any failure; the script caps its own wait at about 3 seconds."""
     env = dict(
         os.environ,
         VENOM_HOOK_FORMAT="text",
@@ -48,7 +49,7 @@ def signed_in_text(session_id: str) -> str:
     )
     try:
         done = subprocess.run(
-            ["sh", str(CORE_PATH), "session-extra"],
+            ["sh", str(CORE_PATH), "session-start"],
             input="",
             capture_output=True,
             text=True,
@@ -191,16 +192,16 @@ class Venom:
             if sid not in self.told:
                 self.told.add(sid)
                 first = not parent_session_id
-                parts.append(self.g["subagent"] if parent_session_id else self.g["session_start"])
+                if parent_session_id:
+                    parts.append(self.g["subagent"])
             if sid in self.compacted:
                 self.compacted.discard(sid)
                 parts.append(self.g["compacted"])
         if first:
-            # Signed in: the person's projects and unread mentions (outside
-            # the lock; the script waits about 3 seconds at most).
-            extra = self.signed_in(sid)
-            if extra:
-                parts.insert(1, extra)
+            # Signed in, the Venom server's text with the person's projects
+            # and mentions (outside the lock; the script waits about 3 seconds
+            # at most); otherwise the fixed text.
+            parts.insert(0, self.signed_in(sid) or self.g["session_start"])
         return "\n\n".join(parts) or None
 
     # post_compaction

@@ -102,9 +102,11 @@ connection in Venom.
   also tell Venom which task this session is on and which files it changed
   (the tool's reply, or the file paths), so your other sessions on the task
   see each other. Each report waits 3 seconds at most.
-- **When it can't reach Venom** (signed out, offline, or no answer within 3
-  seconds), the hooks use their fixed texts, as before. While signed out, the
-  agent hears how to sign in at most once a day.
+- **At session start, signed in,** the agent gets the server's text alone
+  (who it is, your projects and mentions, where to find the task), as in
+  Claude Code. **When it can't reach Venom** (signed out, offline, or no
+  answer within 3 seconds), the hooks use their fixed text instead. While
+  signed out, the agent hears how to sign in at most once a day.
 
 Installing Venom Full for these agents means the `venom` plugin (server and
 skill) plus the package for your agent, as the steps in each row and folder
@@ -151,9 +153,12 @@ offer use `~/.venom-full`
 `git -C ~/.venom-full pull` updates it). Keep the clone: Crush's hooks run from it, and
 updates come from it.
 
-To change a text, edit [shared/guidance.json](shared/guidance.json) and run
-`npm run sync`, which updates every folder's copy; `npm test` fails if a copy
-is out of date. Nothing in these folders reaches Claude Code or Codex
+The texts come from the Venom server's source (`services/mcp/src/guidance.py`
+in the Venom monorepo): change the wording there, then run
+`node scripts/from-server.mjs <path-to-venom-checkout>` to copy it into
+[shared/guidance.json](shared/guidance.json) (`--check` only compares; the
+script names the server text behind each key), and `npm run sync`, which
+updates every folder's copy; `npm test` fails if a copy is out of date. Nothing in these folders reaches Claude Code or Codex
 ([test/guard.test.mjs](test/guard.test.mjs) checks it).
 
 ## How it works

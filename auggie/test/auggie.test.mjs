@@ -136,13 +136,13 @@ test("extension: compaction queues the re-read note for the next prompt", () => 
   ]);
 });
 
-test("extension: signed in, projects and mentions follow the session-start text", async () => {
+test("extension: signed in, the server's text with projects and mentions replaces the fixed text", async () => {
   const asked = [];
   const { h } = setup(async (session) => (asked.push(session), "Venom projects in Acme you can find work in:\n- Web (web)"));
   h.session_start({ reason: "startup", sessionId: "a1" });
   await new Promise((r) => setImmediate(r));
   const out = h.before_agent_start({ messageType: "user" }, {});
-  assert.equal(out.message.content, `${shared.session_start}\n\nVenom projects in Acme you can find work in:\n- Web (web)`);
+  assert.equal(out.message.content, "Venom projects in Acme you can find work in:\n- Web (web)");
   assert.deepEqual(asked, ["a1"]);
   assert.equal(h.before_agent_start({ messageType: "user" }, {}), undefined);
 });
@@ -155,6 +155,13 @@ test("extension: a late answer comes with the next prompt; subagents get none", 
   answer("Late projects");
   await new Promise((r) => setImmediate(r));
   assert.equal(h.before_agent_start({ messageType: "user" }, {}).message.content, "Late projects");
+  // Signed out and late: the fixed text isn't said twice, only the sign-in note.
+  const out = setup(() => new Promise((r) => (answer = r)));
+  out.h.session_start({ reason: "startup" });
+  assert.equal(out.h.before_agent_start({ messageType: "user" }, {}).message.content, shared.session_start);
+  answer(`${shared.session_start}\n\nHow to sign in`);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(out.h.before_agent_start({ messageType: "user" }, {}).message.content, "How to sign in");
   const sub = setup(async () => "Projects");
   sub.h.session_start({ reason: "startup" });
   await new Promise((r) => setImmediate(r));

@@ -80,8 +80,6 @@ test("signed out: the day's first session start says how to sign in, once", () =
     assert.match(nudgeLine(text), /^Venom hooks aren't signed in on this machine/);
     assert.ok(nudgeLine(text).includes(`sh '${SCRIPT}' login`));
     assert.equal((await run(["session-start"], { env })).out, guidance.session_start);
-    // Plugins ask only for what the sign-in adds: nothing, after today's note.
-    assert.equal((await run(["session-extra"], { env })).out, "");
   }));
 
 test("with no home folder at all, session start is the fixed text alone", () =>
@@ -90,7 +88,7 @@ test("with no home folder at all, session start is the fixed text alone", () =>
     assert.equal(r.out, guidance.session_start);
   }));
 
-test("signed in: session start adds the server's text, escaped for a JSON string", async () => {
+test("signed in: session start is the server's text alone, escaped for a JSON string", async () => {
   const served = 'Venom projects in "Acme" you can find work in:\n- Web app (web) \\ the app\n\nTell your user.';
   const venom = await fakeVenom((req, res) => reply(res, 200, served));
   try {
@@ -102,15 +100,15 @@ test("signed in: session start adds the server's text, escaped for a JSON string
       });
       assert.equal(r.code, 0);
       assert.ok(!r.out.includes("\n"), "one line");
-      assert.equal(unescape(r.out), `${guidance.session_start}\n\n${served}`);
+      assert.equal(unescape(r.out), served);
       const [request] = venom.requests;
       assert.equal(request.method, "POST");
       assert.equal(request.path, "/hooks/v1/guidance");
       assert.equal(request.headers.authorization, "Bearer vhk_test");
       assert.deepEqual(request.form, { event: "SessionStart", source: "resume", session_id: "s1", agent: "cursor", version: VERSION, plugin_version: VERSION });
 
-      // Plugins: only the server's part, as it is.
-      const extra = await run(["session-extra"], {
+      // Plugins ask for plain text.
+      const extra = await run(["session-start"], {
         input: JSON.stringify({ session_id: "s2" }),
         env: { ...env, VENOM_HOOK_FORMAT: "text" },
       });

@@ -65,9 +65,8 @@ export default {
     api.on("session_start", async (event, ctx) => {
       const key = keyOf(event, ctx);
       if (!state.takeStart(key)) return;
-      // Signed in: the person's projects and unread mentions come with it.
-      const extra = await signedIn(key);
-      const text = extra ? `${guidance.session_start}\n\n${extra}` : guidance.session_start;
+      // Signed in: the Venom server's text, with the person's projects and mentions.
+      const text = (await signedIn(key)) || guidance.session_start;
       await enqueue(key, text, `venom:start:${key}`);
     });
 

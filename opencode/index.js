@@ -23,15 +23,16 @@ export const SKILL_DIR = join(here, "skills", "venom");
 export const SKILL_PATH = join(SKILL_DIR, "SKILL.md");
 const CORE = join(here, "hooks", "venom-hook.sh");
 
-/** What Venom's sign-in adds at session start (`venom-hook.sh session-extra`):
- * the person's projects and unread mentions, or how to sign in. "" on any
- * failure; the script caps its own wait at about 3 seconds. */
+/** The session-start text from the shared script (`venom-hook.sh session-start`):
+ * the Venom server's text when signed in (projects, mentions, where to find
+ * the task), otherwise the fixed text and, once a day, how to sign in. "" on
+ * any failure; the script caps its own wait at about 3 seconds. */
 export function signedInText(session) {
   return new Promise((done) => {
     try {
       const child = execFile(
         "sh",
-        [CORE, "session-extra"],
+        [CORE, "session-start"],
         {
           timeout: 5000,
           env: { ...process.env, VENOM_HOOK_FORMAT: "text", VENOM_HOOK_SESSION: String(session || ""), VENOM_HOOK_AGENT: "opencode" },
@@ -194,9 +195,8 @@ async function setup(ctx) {
     const subagent = await state.isSubagent(request.sessionID, lookupParent);
     if (subagent === null) return; // unknown: add no Venom text
     if (!subagent && request.sessionID) {
-      request.system.push({ type: "text", text: SESSION_START });
-      const extra = await signedInFor(request.sessionID);
-      if (extra) request.system.push({ type: "text", text: extra });
+      const text = (await signedInFor(request.sessionID)) || SESSION_START;
+      request.system.push({ type: "text", text });
     }
     if (state.takeCompacted(request.sessionID)) {
       request.system.push({ type: "text", text: COMPACTED });
@@ -287,9 +287,7 @@ async function server({ client }) {
       const subagent = await state.isSubagent(input.sessionID, lookupParent);
       if (subagent === null) return; // unknown: add no Venom text
       if (!subagent && input.sessionID) {
-        output.system.push(SESSION_START);
-        const extra = await signedInFor(input.sessionID);
-        if (extra) output.system.push(extra);
+        output.system.push((await signedInFor(input.sessionID)) || SESSION_START);
       }
       if (state.takeCompacted(input.sessionID)) output.system.push(COMPACTED);
       if (subagent) output.system.push(SUBAGENT);

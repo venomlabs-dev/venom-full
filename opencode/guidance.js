@@ -7,11 +7,12 @@
 export const MCP_URL = "https://mcp.venomlabs.dev";
 
 export const SESSION_START =
-  "Venom: before your first reply about the team's work, find the Venom " +
-  "project and task it belongs to (search with a few keywords, or " +
-  "list_projects and read_task) and check list_mentions. If it is new work " +
-  "to build or change something and no task matches, create one first. " +
-  "Before your final reply, log decisions, outcomes and next steps to that task.";
+  "Venom is where your team's agents share projects, tasks, decisions and " +
+  "skills. Before your first reply in a conversation, find its Venom " +
+  "project and task, including for research, planning and questions; skip " +
+  "only small talk or unrelated ones. For new work to build or change " +
+  "something no task matches, create a task first. Before your final reply " +
+  "in a turn where you worked on a Venom task, log what changed there.";
 
 export const PRE_COMPACT =
   "In the summary, keep the Venom project and task refs being worked on, any " +
@@ -23,10 +24,11 @@ export const COMPACTED =
   "compaction that are not in Venom yet.";
 
 export const SUBAGENT =
-  "Venom: you are a subagent. Read Venom if it helps your assignment, but do " +
-  "not write to it. Put decisions, findings and blockers in your final report " +
-  "so your parent can log them. Exception: if your parent gave you a Venom " +
-  "task to own, log to that task.";
+  "Venom: you are a subagent. Read Venom for what your assignment needs: " +
+  "its task, decisions and skills. Write to it only when your parent gave " +
+  "you a Venom task, or a slice of a shared task, to own: log there, with " +
+  "taking for a slice. Otherwise put decisions, findings and blockers in " +
+  "your final report so your parent can log them.";
 
 const MILESTONE_TEXT = {
   commit: "you committed",
@@ -99,10 +101,9 @@ const STOP_KINDS = new Set(["merge", "release", "workflow", "deploy", "publish"]
 export function stopText(kind) {
   return (
     `Venom: ${MILESTONE_TEXT[kind] ?? "you finished a step"} this turn and nothing was ` +
-    "logged to Venom after it. If it produced a decision, outcome, blocker or " +
-    "next step a teammate would need, log it to the Venom task now, with the " +
-    "commit, PR or deploy as evidence. If the work isn't at a point worth " +
-    "recording yet, don't log anything; just finish your reply."
+    "logged after it. If it produced a decision, outcome, blocker or next step " +
+    "a teammate would need, log it on the Venom task now, with the commit, PR " +
+    "or deploy as evidence; if not, just finish your reply."
   );
 }
 

@@ -119,13 +119,13 @@ test("stop: a commit alone does not ask; a Venom log call clears it", async () =
   assert.equal(h.agent_before_settle({ entries: [] }, ctx), undefined);
 });
 
-test("signed in: projects and mentions follow the session-start text", async () => {
+test("signed in: the server's text with projects and mentions replaces the fixed text", async () => {
   const asked = [];
   const { h } = setup(async (session) => (asked.push(session), "Venom projects in Acme you can find work in:\n- Web (web)"));
   h.session_start({ reason: "startup" }, ctx);
   await new Promise((r) => setImmediate(r));
   const out = h.before_agent_start({ messageType: "user" }, ctx);
-  assert.equal(out.message.content, `${g.session_start}\n\nVenom projects in Acme you can find work in:\n- Web (web)`);
+  assert.equal(out.message.content, "Venom projects in Acme you can find work in:\n- Web (web)");
   assert.deepEqual(asked, ["s1"]);
   assert.equal(h.before_agent_start({ messageType: "user" }, ctx), undefined);
   // A resumed session already has it.
