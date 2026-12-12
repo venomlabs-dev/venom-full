@@ -35,6 +35,13 @@ test("nothing at the plugin root that Claude Code or Codex would load", () => {
   }
 });
 
+test("Claude Code's one skill comes from claude/skills, which Codex never loads", () => {
+  // venom-organizations: tying a folder to one Venom organization (Claude Code only).
+  assert.equal(json(".claude-plugin/plugin.json").skills, "./claude/skills/");
+  assert.equal(json(".codex-plugin/plugin.json").skills, undefined);
+  assert.ok(existsSync(join(root, "claude/skills/venom-organizations/SKILL.md")));
+});
+
 test("every package manifest carries the same version as Claude Code's", async () => {
   const { readdirSync, statSync } = await import("node:fs");
   const want = json(".claude-plugin/plugin.json").version;
@@ -162,7 +169,7 @@ test("hooks-changed.json names every app, by the slug its hooks send, at a relea
   // Claude Code, Cowork (same hooks) and Codex: the server names them itself.
   for (const app of ["claude-code", "cowork", "codex"]) assert.ok(apps[app], app);
   // Every other app folder, by the agent its hooks send.
-  const skip = new Set(["shared", "scripts", "test", "hooks", "assets", "node_modules"]);
+  const skip = new Set(["shared", "scripts", "test", "hooks", "assets", "node_modules", "claude"]); // claude/: Claude Code's skill, no hooks
   const folders = readdirSync(root).filter((d) => !d.startsWith(".") && !skip.has(d) && statSync(join(root, d)).isDirectory());
   assert.ok(folders.length >= 20, folders.join(" "));
   const agents = new Set();

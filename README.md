@@ -163,8 +163,10 @@ updates every folder's copy; `npm test` fails if a copy is out of date. Nothing 
 
 ## How it works
 
-In Claude Code, Codex and Cowork this plugin has no MCP server, skill or code of its
-own. It ships `mcp_tool` hooks that call the Venom server's `get_guidance`
+In Claude Code, Codex and Cowork this plugin has no MCP server or code of its
+own. Claude Code and Cowork get one skill, `venom-organizations`
+([claude/skills](claude/skills)), which an agent loads only when someone asks to
+tie a folder to one of several Venom organizations. It ships `mcp_tool` hooks that call the Venom server's `get_guidance`
 tool through the `venom` plugin's connection, so there's one sign-in and one
 set of Venom tools. The wording comes from the server and changes without a
 plugin update. While the hooks are active, the server stops adding reminder
