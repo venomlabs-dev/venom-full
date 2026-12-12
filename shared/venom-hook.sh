@@ -52,7 +52,7 @@ STOP_KINDS="merge release workflow deploy publish"
 MILESTONE_GAP_MINUTES=5
 STOP_GAP_MINUTES=15
 AGENT=""
-VERSION="0.20.0"
+VERSION="0.21.0"
 # <<< texts
 
 # The text escaped for a JSON string: quotes, backslashes and line breaks.
